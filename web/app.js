@@ -28,7 +28,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 60, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null };
+const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 120, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null };
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -96,7 +96,7 @@ function buildMap() {
   const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
   map = L.map("map", { crs: L.CRS.Simple, minZoom: -6, maxZoom: 3, zoomSnap: 0.25, attributionControl: false, preferCanvas: true });
   L.imageOverlay("assets/map.png", bounds).addTo(map);
-  L.rectangle(bounds, { weight: 1, color: "#4a5a72", fill: false, interactive: false }).addTo(map);
+  // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
   wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); routeLayer = L.layerGroup();
@@ -117,6 +117,8 @@ function visible(a) {
   if ($("fa").checked && a.isOnGround === true) return false;
   return true;
 }
+// top-down plane silhouette, nose pointing north; colour comes from the parent's CSS colour
+const PLANE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 1.5c.9 0 1.6.8 1.6 1.9v5.4l8.4 5v2.2l-8.4-2.5v4.6l2.3 1.9V23l-3.9-1.1L8.1 23v-1.5l2.3-1.9V15L2 17.5v-2.2l8.4-5V3.4c0-1.1.7-1.9 1.6-1.9z"/></svg>';
 function acIcon(a) {
   const emg = a.isEmergencyOccuring, gnd = a.isOnGround === true;
   const col = gnd ? "#a3b1c6" : altColor(a.altitude || 0);
@@ -127,7 +129,7 @@ function acIcon(a) {
     if (st.labels === "full") lbl += `<br><i>${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))}${a.aircraftType ? " · " + esc(a.aircraftType) : ""}</i>`;
     lbl += "</span>";
   }
-  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="color:${col};transform:rotate(${Number(a.heading) || 0}deg)">▲</div>${lbl}` });
+  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="color:${col};transform:rotate(${Number(a.heading) || 0}deg)">${PLANE_SVG}</div>${lbl}` });
 }
 function rmMarker(cs) { const m = markers.get(cs); if (m) { liveLayer.removeLayer(m); markers.delete(cs); } }
 function drawOne(a) {
@@ -148,17 +150,34 @@ function drawAll() {
 }
 
 // trails
+// Catmull-Rom spline through the recorded points (centripetal-free, uniform) so turns are curved, not angular.
+function smoothPts(pts, steps = 6) {
+  if (pts.length < 3) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map((k) => 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)));
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+const trailStyle = (col) => ({ weight: 2, opacity: 0.7, color: col, smoothFactor: 0.5, lineJoin: "round", lineCap: "round", interactive: false });
 function recordTrail(a) {
   let t = trails.get(a.callsign);
   if (!t) { t = { pts: [], last: 0, line: null }; trails.set(a.callsign, t); }
   if (a.isOnGround === true || !a.position) return;
   const now = Date.now(), p = ll(a.position), lp = t.pts[t.pts.length - 1];
-  if (lp && (now - t.last < 3000 || Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) < 20)) return;
+  // sample often and in small steps so the curve has plenty of points to follow
+  if (lp && (now - t.last < 1500 || Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) < 8)) return;
   t.pts.push(p); t.last = now;
   if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
   if (st.trails && t.pts.length > 1) {
-    if (!t.line) t.line = L.polyline(t.pts, { weight: 1.5, opacity: 0.6, color: altColor(a.altitude || 0), interactive: false }).addTo(trailLayer);
-    else { t.line.setLatLngs(t.pts); t.line.setStyle({ color: altColor(a.altitude || 0) }); }
+    const col = altColor(a.altitude || 0);
+    if (!t.line) t.line = L.polyline(smoothPts(t.pts), trailStyle(col)).addTo(trailLayer);
+    else { t.line.setLatLngs(smoothPts(t.pts)); t.line.setStyle({ color: col }); }
   }
 }
 function applyTrails() {
@@ -166,7 +185,7 @@ function applyTrails() {
   for (const t of trails.values()) {
     t.line = null;
     if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
-    if (st.trails && t.pts.length > 1) t.line = L.polyline(t.pts, { weight: 1.5, opacity: 0.6, color: "#4cc2ff", interactive: false }).addTo(trailLayer);
+    if (st.trails && t.pts.length > 1) t.line = L.polyline(smoothPts(t.pts), trailStyle("#4cc2ff")).addTo(trailLayer);
   }
 }
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }

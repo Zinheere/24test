@@ -43,6 +43,7 @@ section[hidden] { display:none; }
 
 /* aircraft markers */
 .ac { font-size:18px; line-height:18px; text-align:center; text-shadow:0 0 3px #000; width:18px; height:18px; }
+.ac svg { display:block; filter:drop-shadow(0 0 2px rgba(0,0,0,.6)); }
 [data-theme="light"] .ac { text-shadow:0 0 2px #fff,0 0 2px #fff; }
 .ac.emg { animation:p 1s infinite; color:var(--bad) !important; }
 .ac.me { outline:2px solid #fff; outline-offset:1px; border-radius:50%; background:rgba(76,194,255,.35); }
