@@ -148,8 +148,10 @@ function buildMap() {
   const zoomVar = (z) => $("map").style.setProperty("--zs", String(Math.pow(2, z)));
   map.on("zoom", () => zoomVar(map.getZoom()));
   map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
-  map.on("zoomend", () => { $("map").classList.toggle("zl-low", map.getZoom() < -3); zoomVar(map.getZoom()); });
-  $("map").classList.toggle("zl-low", map.getZoom() < -3);
+  // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
+  const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -6); };
+  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); });
+  zoomClasses();
   zoomVar(map.getZoom());
 }
 

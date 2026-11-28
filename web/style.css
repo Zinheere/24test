@@ -146,7 +146,7 @@ section[data-pane] { animation:fade .16s ease-out; }
 .apm.tw i { background:var(--ok); } .apm.gn i { background:var(--warn); }
 .apm span { position:absolute; left:16px; top:-2px; font-size:11px; font-weight:700; color:#fff; text-shadow:0 0 3px #000,0 0 3px #000; white-space:nowrap; }
 [data-theme="light"] .apm span { color:#111; text-shadow:0 0 3px #fff,0 0 3px #fff; }
-.zl-low .apm span, .zl-low .wpl, .zl-low .lb i { display:none; }
+.zl-low .apm span, .zl-low .wpl, .zl-far .lb i { display:none; }
 .wp { width:8px; height:8px; border-radius:50%; border:1.5px solid var(--acc); background:transparent; }
 .wpl { position:absolute; left:10px; top:-3px; font-size:10px; color:var(--acc); text-shadow:0 0 2px #000; white-space:nowrap; }
 [data-theme="light"] .wpl { text-shadow:0 0 2px #fff; }
