@@ -151,7 +151,7 @@
       <div class="gbody">
         <div class="row" style="gap:8px"><button id="btnMeasure">Measure distance</button><span id="measureOut" class="mute small"></span></div>
         <div class="hint">Click two points on the map. Shortcut: M. Esc to stop.</div>
-        <div class="hint"><b>Right-click and drag</b> on the map to draw a line with the heading at each end and the distance in the middle. Right-click a line to remove it.</div>
+        <div class="hint"><b>Right-click and drag</b> on the map to draw a line with the heading at each end and the distance in the middle. The line disappears when you let go.</div>
       </div>
     </details>
 
@@ -182,7 +182,8 @@
           <label>Labels<select id="setLabels"><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></label>
           <label>Speed vectors<select id="setVec"><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></label>
         </div>
-        <label class="chk" style="margin-top:4px"><input type="checkbox" id="setTrails"> Show trails</label>
+        <label class="chk" style="margin-top:4px" title="Bend each 1 minute vector along the aircraft's current turn instead of drawing it straight"><input type="checkbox" id="setTurn"> Curve vectors when aircraft turn</label><br>
+        <label class="chk"><input type="checkbox" id="setTrails"> Show trails</label>
         <div class="hint">Unselected aircraft show a 3 minute trail. Click an aircraft to see its whole trail from the gate. Trails are saved in this browser, so a refresh keeps them.</div>
         <button id="btnClearTrails" style="margin-bottom:8px">Clear all trails</button>
         <div class="grid2">

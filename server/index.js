@@ -74,12 +74,15 @@ function setAtis(d) {
   for (const a of list) if (isObj(a) && a.airport) S.atis.set(a.airport, a);
   emit("atis", [...S.atis.values()]);
 }
+let saveTimer = null; // pending save of the flight plans, see setPlan()
 function setPlan(server, d) {
   if (!isObj(d) || !d.robloxName) return;
   const now = Date.now();
   S.plans.set(d.robloxName, { ...d, server, receivedAt: now, lastSeen: now });
   dirty[server] = true;
   plansDirty = true;
+  // save soon after a plan arrives, not only on the 30 s timer: a restart (or a hard kill, which skips the exit handlers) must not lose plans that were just filed
+  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; savePlans(); }, 1500);
 }
 const pubPlan = (p) =>
   p && {

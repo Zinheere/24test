@@ -47,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "all", trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min
+const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -433,7 +433,7 @@ function drawVectors() {
   for (const a of targets) {
     if (!a.position || a.isOnGround === true) continue;
     const v = gsOf(a) * GAME_KT_TO_STUDS_S, r = Math.max(-TURN_MAX, Math.min(TURN_MAX, turns.get(a.callsign)?.rate || 0));
-    const turning = Math.abs(r) >= TURN_MIN, n = turning ? 30 : 1, dt = 60 / n, w = (turning ? r : 0) * Math.PI / 180; // w: turn rate in rad/s, positive = right
+    const turning = st.turnVec && Math.abs(r) >= TURN_MIN, n = turning ? 30 : 1, dt = 60 / n, w = (turning ? r : 0) * Math.PI / 180; // w: turn rate in rad/s, positive = right; straight when the setting is off
     let h = (Number(a.heading) || 0) * Math.PI / 180, x = a.position.x, y = a.position.y;
     const line = [ll(a.position)];
     for (let i = 0; i < n; i++) { // follow the turn: each step flies at the heading half-way through the step, so the length matches the straight vector
@@ -1074,6 +1074,7 @@ function bindUI() {
   bindRightLines(); // right-drag on the map draws a line with headings at both ends
   bind("setLabels", "labels", "sel", drawAll);
   bind("setVec", "vec", "sel", drawVectors);
+  bind("setTurn", "turnVec", "chk", drawVectors);
   bind("setTrails", "trails", "chk", applyTrails);
   bind("setTrailLen", "trailLen", "num", applyTrails);
   bind("setRadius", "radius", "num", renderBusiest);
