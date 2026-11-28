@@ -165,7 +165,8 @@ function visible(a) {
   return true;
 }
 // top-down plane silhouette, nose pointing north; colour comes from the parent's CSS colour
-const PLANE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 1.5c.9 0 1.6.8 1.6 1.9v5.4l8.4 5v2.2l-8.4-2.5v4.6l2.3 1.9V23l-3.9-1.1L8.1 23v-1.5l2.3-1.9V15L2 17.5v-2.2l8.4-5V3.4c0-1.1.7-1.9 1.6-1.9z"/></svg>';
+// Same 24 x 24 box, 18 px size and 22-unit wingspan as before (so ICON_SPAN_PX below still holds). Slimmer fuselage with a rounded nose, swept wings with engine pods on the leading edge, and swept tailplanes.
+const PLANE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 1.2C12.85 1.2 13.2 2.3 13.2 3.9V8.5L16.5 10.9C16.5 9.8 17 9.3 17.6 9.3C18.2 9.3 18.7 9.8 18.7 10.9V12.5L23 15.6V17.3L13.2 13.9V18.8L16.4 20.9V22.3L13 21.4C13 22.1 12.6 22.8 12 22.8C11.4 22.8 11 22.1 11 21.4L7.6 22.3V20.9L10.8 18.8V13.9L1 17.3V15.6L5.3 12.5V10.9C5.3 9.8 5.8 9.3 6.4 9.3C7 9.3 7.5 9.8 7.5 10.9L10.8 8.5V3.9C10.8 2.3 11.15 1.2 12 1.2Z"/></svg>';
 // Real size on the map. A plane is drawn at least as large as the normal 18 px icon, and once the map is zoomed in far enough that its real
 // wingspan would be bigger than that, it grows with the map so it covers the same ground as the real aircraft. The size comes from the
 // aircraft type (wingspan in metres, estimated; unknown types count as a 36 m airliner) and the game's scale (1 NM = STUDS_PER_NM studs).
