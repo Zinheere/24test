@@ -2,6 +2,22 @@
 /* ATC24 Live Map client.
    Coordinates: stud x/y as in the 24data API (-y is north). Leaflet lat = -y, lng = x. */
 
+// Leaflet rounds every projected point to a whole pixel, which turns trails into jagged staircases.
+// Project lines with sub-pixel precision instead so curves stay smooth at any zoom.
+L.Polyline.include({
+  _projectLatlngs(latlngs, result, projectedBounds) {
+    const flat = latlngs[0] instanceof L.LatLng;
+    if (flat) {
+      const ring = [], origin = this._map.getPixelOrigin();
+      for (let i = 0; i < latlngs.length; i++) {
+        ring[i] = this._map.project(latlngs[i])._subtract(origin);
+        projectedBounds.extend(ring[i]);
+      }
+      result.push(ring);
+    } else for (let i = 0; i < latlngs.length; i++) this._projectLatlngs(latlngs[i], result, projectedBounds);
+  },
+});
+
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -133,6 +149,23 @@ function acIcon(a) {
   return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="color:${col};transform:rotate(${Number(a.heading) || 0}deg)">${PLANE_SVG}</div>${lbl}` });
 }
 function rmMarker(cs) { const m = markers.get(cs); if (m) { liveLayer.removeLayer(m); markers.delete(cs); } }
+// Dead reckoning: between server updates each plane keeps moving at its last reported speed and heading.
+// When a new fix arrives, the small difference between where the plane was drawn and where the fix says
+// it should be is stored as an offset that fades out, so planes never jump.
+const predict = (b, now) => {
+  const el = Math.min(Math.max((now - b.t) / 1000, 0), 20), d = b.gs * GAME_KT_TO_STUDS_S * el;
+  return { x: b.x + Math.sin(b.h) * d, y: b.y - Math.cos(b.h) * d };
+};
+function setBase(m, a) {
+  const now = Date.now();
+  if (!a._t) a._t = now;
+  const nb = { x: a.position.x, y: a.position.y, gs: gsOf(a), h: (Number(a.heading) || 0) * Math.PI / 180, t: a._t };
+  if (m._base) {
+    const cur = predict(m._base, now), nxt = predict(nb, now), e = m._err || { x: 0, y: 0 };
+    m._err = { x: cur.x + e.x - nxt.x, y: cur.y + e.y - nxt.y };
+  } else m._err = { x: 0, y: 0 };
+  m._base = nb;
+}
 function drawOne(a) {
   if (!a.position || !visible(a)) { rmMarker(a.callsign); return; }
   const cs = a.callsign;
@@ -141,7 +174,27 @@ function drawOne(a) {
     m = L.marker(ll(a.position), { icon: acIcon(a), zIndexOffset: ME && cs === ME.callsign ? 1000 : 0 }).addTo(liveLayer);
     m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAircraft(cs); });
     markers.set(cs, m);
-  } else { m.setLatLng(ll(a.position)); m.setIcon(acIcon(a)); }
+    setBase(m, a);
+  } else { setBase(m, a); m.setIcon(acIcon(a)); }
+}
+let lastFrame = 0;
+function animateFrame(ts) {
+  requestAnimationFrame(animateFrame);
+  const fdt = Math.min((ts - lastFrame) / 1000, 0.1); lastFrame = ts;
+  if (!map || replay || document.hidden) return;
+  const now = Date.now(), fade = Math.exp(-fdt * 4);
+  for (const m of markers.values()) {
+    const b = m._base; if (!b) continue;
+    const e = m._err || (m._err = { x: 0, y: 0 });
+    e.x *= fade; e.y *= fade;
+    const p = predict(b, now);
+    m.setLatLng([-(p.y + e.y), p.x + e.x]);
+  }
+  // keep the followed aircraft centred every frame so the camera glides with it
+  if (st.follow && ME && !map._animatingZoom) {
+    const m = markers.get(ME.callsign);
+    if (m) { const off = map.latLngToContainerPoint(m.getLatLng()).subtract(map.getSize().divideBy(2)); if (Math.abs(off.x) + Math.abs(off.y) > 0.3) map.panBy(off, { animate: false }); }
+  }
 }
 function drawAll() {
   const seen = new Set();
@@ -541,7 +594,7 @@ function afterUpdate(forceHeavy) {
   renderDetail(); renderEmg(); drawVectors(); drawOverlays(); updateMeUI();
   const now = Date.now();
   if (forceHeavy || now - lastHeavy > 3000) { lastHeavy = now; renderBusiest(); renderNearest(); if (selectedAp) renderApCard(); }
-  if (ME?.position && st.follow && !replay) map.panTo(ll(ME.position), { animate: true, duration: 0.8, easeLinearity: 1 });
+  // camera follow is handled every frame in animateFrame()
   resolvePending();
 }
 function applyDelta(d) {
@@ -806,6 +859,7 @@ function bindUI() {
   const img = await loadImage("assets/map.png"); // need the real pixel size so the overlay keeps its proportions
   if (img) { IMG.w = img.naturalWidth; IMG.h = img.naturalHeight; }
   buildMap();
+  requestAnimationFrame(animateFrame);
   drawAirports(); drawWaypoints();
   bindUI();
   applyHash(true);
