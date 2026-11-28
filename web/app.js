@@ -47,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns
+const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -88,7 +88,8 @@ async function loadConfig() {
 // The x range sets the scale (studs across the image). The y range is always derived from the
 // image's own aspect ratio, centred on the configured y range, so the map can never be stretched.
 const IMG = { w: 0, h: 0 };
-const rawBounds = () => st.bounds || cfgBounds || { xMin: -30000, xMax: 30000, yMin: -30000, yMax: 30000 };
+try { localStorage.removeItem("map24.bounds"); localStorage.removeItem("atc24.bounds"); } catch { /* storage unavailable */ } // an image position saved by the old aligner is dropped: the position now comes from airports.json
+const rawBounds = () => cfgBounds || { xMin: -30000, xMax: 30000, yMin: -30000, yMax: 30000 };
 const getBounds = () => {
   const b = rawBounds();
   if (!IMG.w || !IMG.h) return b;
@@ -125,9 +126,8 @@ function buildMap() {
   const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
   // SVG renderer (not canvas) keeps trails/lines crisp at every zoom level; maxZoom 6 allows deep zoom-in
   map = L.map("map", { crs: L.CRS.Simple, minZoom: MIN_ZOOM, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false });
-  // The map is drawn from tiles when assets/tiles exists (npm run tiles), otherwise from the single image. Either way the full-size
-  // image overlay is kept as mapImage.overlay: it is what the aligner drags (shown only while aligning when tiles are in use).
-  // It sits in the tile pane, below the trail/vector layers, so it never covers them.
+  // The map is drawn from tiles when assets/tiles exists (npm run tiles), otherwise from the single image. The full-size image overlay is
+  // kept as mapImage.overlay (the fallback when there are no tiles). It sits in the tile pane, below the trail/vector layers, so it never covers them.
   const overlay = L.imageOverlay("assets/map.png", bounds, { pane: "tilePane" });
   const tiles = TILES ? new L.TiledMap(TILES, bounds) : null;
   (tiles || overlay).addTo(map);
@@ -1169,16 +1169,7 @@ function bindUI() {
   };
   window.addEventListener("hashchange", () => { applyHash(false); resolvePending(); });
 
-  // bounds + calibration
-  const b = getBounds();
-  [["bXMin", "xMin"], ["bXMax", "xMax"], ["bYMin", "yMin"], ["bYMax", "yMax"]].forEach(([id, k]) => { $(id).value = b[k]; });
-  if (IMG.w) ["bYMin", "bYMax"].forEach((id) => { $(id).readOnly = true; $(id).title = "Derived from the image's aspect ratio so the map is never stretched"; });
-  $("bApply").onclick = () => {
-    const nb = { xMin: +$("bXMin").value, xMax: +$("bXMax").value, yMin: +$("bYMin").value, yMax: +$("bYMax").value };
-    if (!(nb.xMin < nb.xMax && nb.yMin < nb.yMax)) { toast("Min values must be smaller than max values.", "warn"); return; }
-    save("bounds", nb); location.reload();
-  };
-  $("bReset").onclick = () => { save("bounds", null); location.reload(); };
+  // place airports and waypoints
   $("btnCal").onclick = () => setMode("place");
   $("calType").onchange = () => { $("calRwLbl").hidden = $("calType").value !== "airport"; };
   $("calHere").onclick = () => { if (!ME?.position) { $("calStatus").textContent = "Your aircraft is not visible yet."; return; } placeEntity(ME.position); };
@@ -1200,7 +1191,7 @@ function bindUI() {
   requestAnimationFrame(animateFrame);
   drawAirports(); drawWaypoints();
   bindUI();
-  window.__uiReady = true; if (typeof initEnhancements === "function") initEnhancements(); // aligner, sidebar toggle, coords (ux.js, aligner.js)
+  window.__uiReady = true; if (typeof initEnhancements === "function") initEnhancements(); // sidebar, settings and tools UI, coords (ux.js)
   applyHash(true);
   connect();
   loadAccount();

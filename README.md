@@ -10,15 +10,12 @@ Open http://localhost:3000. Requires Node 20+.
 
 ## Before it looks right
 1. Put your PTFS map image at `web/assets/map.png`.
-2. Line the image up with the airports. No typing or reloading needed:
-   - Press **A** (or the ✥ button on the map) to open the map aligner.
-   - **Drag the image** to move it. **Drag a corner handle**, or hold **Shift** and scroll, to scale it.
-   - Or use **Two-point fit**: pick two placed airports far apart, click where each really is on the image, and scale and position are solved for you.
-   - Arrow keys nudge (Shift = x10), `+` / `-` scale, `Ctrl+Z` undoes, `Enter` saves, `Esc` cancels. The opacity slider lets you see the airport markers through the image.
-   - **Save** stores it in your browser. **Copy JSON** copies a `bounds` block; paste it into `web/airports.json` to make the alignment permanent for everyone.
-3. The old numeric fields are still available under Tools → Map calibration → Numeric bounds (advanced).
+2. Set where the image sits on the map with the `bounds` block in `web/airports.json`:
 
-Hover the map to see live stud coordinates in the bottom-left corner (click to copy).
+       "bounds": { "xMin": -30000, "xMax": 30000, "yMin": -30000, "yMax": 30000 }
+
+   `xMin` and `xMax` set the position and the scale (studs across the image). The y range is worked out from the image's own proportions, centred on the y range you give, so the image can never be stretched. Reload the page after changing it.
+3. Check it by hovering the map: the live stud coordinates show in the bottom-left corner (click to copy). Compare them with where known airports really are.
 
 ## Faster map loading (tiles)
 A big `map.png` is slow to load and heavy to zoom. Cut it into tiles once and the browser only fetches what is on screen:
@@ -26,14 +23,15 @@ A big `map.png` is slow to load and heavy to zoom. Cut it into tiles once and th
     npm install              # installs sharp (dev only, used just for tiling)
     npm run tiles            # web/assets/map.png -> web/assets/tiles/   (options: --format png|webp|jpg, --tile 512, --quality 85)
 
-The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, and falls back to the single image when it does not. Delete `web/assets/tiles` to go back. Re-run `npm run tiles` whenever `map.png` changes; moving or scaling the map with the aligner does **not** need new tiles. (While the aligner is open it shows the full image so dragging stays smooth, so that is the only time `map.png` itself is downloaded.)
+The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, and falls back to the single image when it does not. Delete `web/assets/tiles` to go back. Re-run `npm run tiles` whenever `map.png` changes; changing `bounds` does **not** need new tiles.
 
 ## Shortcuts
-`/` search · `F` follow · `M` measure · `A` align map · `S` hide/show side panel · `0` fit map · `Esc` clear (closes the open airport too)
+`/` search · `F` follow · `M` measure · `S` hide/show side panel · `0` fit map · `Esc` clear (closes the open airport too) · `?` list all shortcuts
 
 ## Side panel
 - **Drag its inner edge** to make it wider or narrower (taller or shorter on a phone, where it sits under the map). Double-click the edge to reset. With the edge focused, arrow keys resize (Shift = bigger steps). The size is remembered.
 - The **Airports & ATC** tab is one list: every airport with who is on ATC, the ATIS letter and the bearing/distance from you. Filter by *All*, *ATC online* (also hides unstaffed airports on the map) or *My route*. Pick an airport (or click it on the map) to open its card at the top: ATC and queues, ATIS, wind and runway components, inbound and ground traffic. Search matches airport codes and controller names; Enter opens the first match.
+- The **Tools** tab has two halves. *Tools*: measure, replay, share a link, and place airports and waypoints. *Settings*: display, trails, alerts, fuel and planning, account. Every setting saves the moment you change it, and *Reset settings* puts them all back to their defaults.
 
 ## API
 - `GET /api/snapshot?server=main|event`

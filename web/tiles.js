@@ -4,7 +4,7 @@
    Only the tiles on screen are fetched, and each zoom level uses the pyramid level closest to its scale, so the first paint
    needs a few small files instead of one huge image, and zooming far out never decodes the full-resolution picture.
 
-   The image is described by lat/lng bounds (the same bounds the aligner edits), so moving or scaling the image only means
+   The image is described by lat/lng bounds (the same bounds as the `bounds` block in airports.json), so changing the image's position or scale only means
    calling setBounds(). Tiles are composed onto 256 px canvases because the image's scale is arbitrary (studs per pixel),
    not a power of two. */
 L.TiledMap = L.GridLayer.extend({

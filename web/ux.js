@@ -174,6 +174,33 @@
     apply();
   }
 
+  // Accent colour: a row of round swatches under Settings → Display. The choice is saved as "map24.accent" and applied as data-accent on <html>
+  // (the small script in index.html applies it before first paint). Blue is the default and needs no attribute; each colour has a dark and a light version in style.css.
+  function accent() {
+    const row = $("accentRow");
+    if (!row) return;
+    const LIST = [["blue", "Blue"], ["teal", "Teal"], ["green", "Green"], ["amber", "Amber"], ["orange", "Orange"], ["rose", "Rose"], ["pink", "Pink"], ["violet", "Violet"], ["slate", "Slate"]];
+    const apply = (a, persist) => {
+      if (!LIST.some(([k]) => k === a)) a = "blue";
+      if (a === "blue") delete document.documentElement.dataset.accent; else document.documentElement.dataset.accent = a;
+      [...row.children].forEach((b) => { const on = b.dataset.a === a; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
+      if (persist) { st.accent = a; LS.set("accent", a); }
+    };
+    LIST.forEach(([k, name]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "sw"; b.dataset.a = k; b.title = name; b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
+      b.addEventListener("click", () => { apply(k, true); row.dispatchEvent(new Event("change", { bubbles: true })); }); // the change event makes the "✓ Saved" note show
+      row.appendChild(b);
+    });
+    row.addEventListener("keydown", (e) => { // arrow keys move between swatches, like a radio group
+      const i = [...row.children].indexOf(document.activeElement);
+      if (i < 0 || !/^Arrow(Right|Left|Up|Down)$/.test(e.key)) return;
+      const n = row.children[(i + (/Right|Down/.test(e.key) ? 1 : row.children.length - 1)) % row.children.length];
+      n.focus(); n.click(); e.preventDefault();
+    });
+    apply(LS.get("accent", "blue"), false);
+  }
+
   // Connection badge: a plain-language tooltip, and a toast when the live feed drops or comes back (not on the first connect).
   function connection() {
     const b = $("badge"), TIP = { live: "Receiving live data", stale: "Data is delayed, or the server is polling", off: "No data from the game right now" };
@@ -201,13 +228,90 @@
     f();
   }
 
+  // ---------- Tools tab: a Tools half and a Settings half ----------
+  function toolsNav() {
+    const nav = $("toolsNav"), btns = [...nav.querySelectorAll("button")], panes = [...document.querySelectorAll('section[data-pane="tools"] > div[data-sub]')];
+    const show = (name, persist) => {
+      btns.forEach((b) => { const on = b.dataset.sub === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+      panes.forEach((p) => { p.hidden = p.dataset.sub !== name; });
+      if (persist) LS.set("toolsSub", name);
+    };
+    btns.forEach((b) => b.addEventListener("click", () => show(b.dataset.sub, true)));
+    nav.addEventListener("keydown", (e) => {
+      const i = btns.indexOf(document.activeElement);
+      if (i < 0 || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+      const n = btns[(i + (e.key === "ArrowRight" ? 1 : btns.length - 1)) % btns.length];
+      n.focus(); n.click(); e.preventDefault();
+    });
+    show(LS.get("toolsSub", "tools") === "settings" ? "settings" : "tools", false);
+    // things triggered from elsewhere (the M key, the "fill in" links under Place airports) need the Tools half on screen
+    $("btnMeasure").addEventListener("click", () => show("tools", false));
+    document.addEventListener("click", (e) => { if (e.target.closest("[data-fill]")) show("tools", false); });
+  }
+
+  // A <select data-seg> becomes a row of buttons. The select stays in the page (hidden) and still does the work, so app.js is unchanged.
+  function segmented() {
+    document.querySelectorAll("select[data-seg]").forEach((sel) => {
+      const g = document.createElement("div"), lab = document.querySelector(`label[for="${sel.id}"]`);
+      g.className = "seg wrap"; g.setAttribute("role", "group");
+      if (lab) g.setAttribute("aria-label", lab.textContent.trim());
+      const sync = () => [...g.children].forEach((b) => { const on = b.dataset.v === sel.value; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+      [...sel.options].forEach((o) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.dataset.v = o.value; b.textContent = o.textContent;
+        b.addEventListener("click", () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); });
+        g.appendChild(b);
+      });
+      sel.hidden = true; sel.after(g); sync();
+      sel.addEventListener("change", sync);
+    });
+  }
+
+  function settings() {
+    const pane = document.querySelector('[data-sub="settings"]'), msg = $("savedMsg"), base = msg.textContent;
+    let t = 0;
+    pane.addEventListener("change", (e) => { // every setting saves the moment it changes: say so
+      if (!e.target.matches("select, input, #accentRow")) return;
+      msg.textContent = "✓ Saved"; msg.classList.add("ok");
+      clearTimeout(t); t = setTimeout(() => { msg.textContent = base; msg.classList.remove("ok"); }, 1800);
+    });
+
+    // trail length: points are 5 s apart, so show what the number means in time; the box is dimmed while trails are off
+    const len = $("setTrailLen"), hint = $("trailHint"), on = $("setTrails");
+    const trailUi = () => {
+      const p = +len.value || 0, s = p * 5;
+      hint.textContent = p ? `${p} points, about ${s < 90 ? s + " s" : Math.round(s / 6) / 10 + " min"} of trail` : "";
+      len.disabled = !on.checked;
+    };
+    len.addEventListener("input", trailUi); on.addEventListener("change", trailUi); trailUi();
+
+    // desktop notifications: show whether they are on, off or blocked
+    const btn = $("btnNotify"), ns = $("notifyState");
+    const nstate = () => {
+      if (!("Notification" in window)) { btn.disabled = true; ns.textContent = "Not supported in this browser"; ns.className = "small mute"; return; }
+      const p = Notification.permission;
+      ns.textContent = p === "granted" ? "On" : p === "denied" ? "Blocked in the browser's site settings" : "Off";
+      ns.className = "small " + (p === "granted" ? "ok" : p === "denied" ? "warn" : "mute");
+      btn.disabled = p === "granted";
+    };
+    btn.addEventListener("click", () => [400, 1500, 4000].forEach((ms) => setTimeout(nstate, ms))); // the permission prompt answers after the click
+    try { navigator.permissions?.query({ name: "notifications" }).then((r) => { r.onchange = nstate; }).catch(() => {}); } catch { /* not supported */ }
+    nstate();
+
+    $("btnShortcuts").onclick = () => $("btnHelp").click();
+    $("btnResetSettings").onclick = () => {
+      if (!confirm("Put every setting back to its default? Your username, saved airports and waypoints are kept.")) return;
+      for (const k of Object.keys(DEFAULTS)) if (k !== "me") { try { localStorage.removeItem("map24." + k); localStorage.removeItem("atc24." + k); } catch { /* storage unavailable */ } }
+      location.reload();
+    };
+  }
+
   window.initEnhancements = function initEnhancements() {
     if (done) return;
     done = true;
     sidebar(); sideResize(); remember(); a11y(); coords(); trailControls();
-    help(); theme(); connection(); headShadow();
-
-    if (typeof initAligner === "function") initAligner();
+    help(); theme(); accent(); connection(); headShadow();
+    segmented(); toolsNav(); settings();
   };
   if (window.__uiReady) window.initEnhancements(); // app.js finished before this file loaded
 })();
