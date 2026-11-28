@@ -66,7 +66,17 @@ async function loadConfig() {
   try { const j = await (await fetch("waypoints.json", { cache: "no-store" })).json(); baseWP = j.waypoints || {}; } catch { /* optional file */ }
   mergeConfig();
 }
-const getBounds = () => st.bounds || cfgBounds || { xMin: -30000, xMax: 30000, yMin: -30000, yMax: 30000 };
+// The x range sets the scale (studs across the image). The y range is always derived from the
+// image's own aspect ratio, centred on the configured y range, so the map can never be stretched.
+const IMG = { w: 0, h: 0 };
+const rawBounds = () => st.bounds || cfgBounds || { xMin: -30000, xMax: 30000, yMin: -30000, yMax: 30000 };
+const getBounds = () => {
+  const b = rawBounds();
+  if (!IMG.w || !IMG.h) return b;
+  const height = (b.xMax - b.xMin) * (IMG.h / IMG.w), cy = (b.yMin + b.yMax) / 2;
+  return { xMin: b.xMin, xMax: b.xMax, yMin: Math.round(cy - height / 2), yMax: Math.round(cy + height / 2) };
+};
+const loadImage = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 const rwHeading = (id) => { const n = parseInt(id, 10); return isNaN(n) ? 0 : ((n * 10 - 1 + 360) % 360) + 1; };
 const normRw = (r) => (typeof r === "string" ? { id: r.toUpperCase(), heading: rwHeading(r) } : { id: String(r.id).toUpperCase(), heading: isNum(+r.heading) && r.heading !== "" ? +r.heading : rwHeading(r.id) });
 function parseRunways(text) {
@@ -753,6 +763,7 @@ function bindUI() {
   // bounds + calibration
   const b = getBounds();
   [["bXMin", "xMin"], ["bXMax", "xMax"], ["bYMin", "yMin"], ["bYMax", "yMax"]].forEach(([id, k]) => { $(id).value = b[k]; });
+  if (IMG.w) ["bYMin", "bYMax"].forEach((id) => { $(id).readOnly = true; $(id).title = "Derived from the image's aspect ratio so the map is never stretched"; });
   $("bApply").onclick = () => {
     const nb = { xMin: +$("bXMin").value, xMax: +$("bXMax").value, yMin: +$("bYMin").value, yMax: +$("bYMax").value };
     if (!(nb.xMin < nb.xMax && nb.yMin < nb.yMax)) { toast("Min values must be smaller than max values.", "warn"); return; }
@@ -772,6 +783,8 @@ function bindUI() {
   const h = parseHash();
   if (h.srv === "event") { server = "event"; $("srv").value = "event"; }
   await loadConfig();
+  const img = await loadImage("assets/map.png"); // need the real pixel size so the overlay keeps its proportions
+  if (img) { IMG.w = img.naturalWidth; IMG.h = img.naturalHeight; }
   buildMap();
   drawAirports(); drawWaypoints();
   bindUI();
