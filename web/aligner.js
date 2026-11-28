@@ -190,7 +190,7 @@
     map.removeLayer(AL.layer); AL.layer = null; AL.handles = []; AL.drag = null;
     AL.on = false; mode = null;
     map.dragging.enable();
-    map.setMaxBounds(L.latLngBounds(toLL(b)).pad(0.6));
+    map.setMaxBounds(L.latLngBounds(toLL(b)).pad(MAX_PAD));
     map.getContainer().dataset.bounds = JSON.stringify(toLL(b));
     st.follow = AL.followWas; syncFollowUI();
     const mc = $("map"); mc.classList.remove("aligning", "fitting", "grabbing");

@@ -182,8 +182,10 @@
           <label>Speed vectors<select id="setVec"><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></label>
         </div>
         <label class="chk" style="margin-top:4px"><input type="checkbox" id="setTrails"> Show trails</label>
+        <div class="hint">Unselected aircraft show a short trail. Click an aircraft to see its whole trail from the gate. Trails are saved in this browser, so a refresh keeps them.</div>
+        <button id="btnClearTrails" style="margin-bottom:8px">Clear all trails</button>
         <div class="grid2">
-          <label>Trail length (points)<input type="number" id="setTrailLen" min="5" max="700"></label>
+          <label title="Points kept for unselected aircraft. One point every 5 s, so 12 = 1 min and 60 = 5 min.">Other trails (points, 12 = 1 min)<input type="number" id="setTrailLen" min="5" max="700"></label>
           <label>Airport radius (NM)<input type="number" id="setRadius" min="1" max="30"></label>
         </div>
       </div>

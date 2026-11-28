@@ -63,10 +63,19 @@
     };
   }
 
+  // trail options: clearing everything recorded so far. (Which trail is drawn, short or full, follows the selection in app.js.)
+  function trailControls() {
+    $("btnClearTrails").onclick = () => {
+      for (const t of trails.values()) { t.pts = []; t.gate = 0; t.sm = null; t.v++; if (t.line) { trailLayer.removeLayer(t.line); t.line = null; } }
+      LS.set("trails", null); savedTrails = null;
+      toast("Trails cleared. Airborne aircraft start a new trail now.", "", 4000);
+    };
+  }
+
   window.initEnhancements = function initEnhancements() {
     if (done) return;
     done = true;
-    sidebar(); remember(); a11y(); coords();
+    sidebar(); remember(); a11y(); coords(); trailControls();
     if (typeof initAligner === "function") initAligner();
   };
   if (window.__uiReady) window.initEnhancements(); // app.js finished before this file loaded

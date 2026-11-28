@@ -27,6 +27,8 @@ const LS = {
 };
 const STUDS_PER_NM = 3307.14286;
 const GAME_KT_TO_STUDS_S = 0.5442765;
+const MIN_ZOOM = -9, MAX_PAD = 2; // how far the view may zoom out, and how far past the map edge it may roam (map-widths / 2)
+const TRAIL_CAP = 6000;           // safety cap for "full trail from takeoff" (about 8 h at one point per 5 s)
 const realKt = (k) => k * 0.592172785;
 const ll = (p) => [-p.y, p.x];
 const isNum = (v) => typeof v === "number" && isFinite(v);
@@ -44,7 +46,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 120, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null };
+const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 60, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 60 x 5 s = 5 min
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -111,13 +113,13 @@ function buildMap() {
   const b = getBounds();
   const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
   // SVG renderer (not canvas) keeps trails/lines crisp at every zoom level; maxZoom 6 allows deep zoom-in
-  map = L.map("map", { crs: L.CRS.Simple, minZoom: -6, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false });
+  map = L.map("map", { crs: L.CRS.Simple, minZoom: MIN_ZOOM, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false });
   L.imageOverlay("assets/map.png", bounds).addTo(map);
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
   map.zoomControl.setPosition("bottomright"); // keep the +/- buttons clear of the info bar and the follow/fit buttons
-  map.setMaxBounds(L.latLngBounds(bounds).pad(0.6)); // stop the view drifting miles off the map
+  map.setMaxBounds(L.latLngBounds(bounds).pad(MAX_PAD)); // stop the view drifting miles off the map
   map.options.maxBoundsViscosity = 0.7;
   wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); routeLayer = L.layerGroup();
   vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup(); measureLayer = L.layerGroup();
@@ -228,68 +230,117 @@ const trailStyle = (col) => ({ weight: 2, opacity: 0.75, color: col, smoothFacto
 // One stored point every TRAIL_MS, the same spacing the server uses for its history buffer, so trails
 // loaded from history and trails recorded live line up and last the same amount of time.
 const TRAIL_MS = 5000;
+// Every observation of a flight is kept (gate, taxi, takeoff, flight, landing), up to TRAIL_CAP points. What is DRAWN depends on selection:
+// the selected aircraft shows its whole trail from the gate; every other airborne aircraft shows only its last st.trailLen points (60 = about 5 min).
+const trailCap = () => TRAIL_CAP;
+const newTrail = () => ({ pts: [], last: 0, line: null, v: 0, sm: null, smV: -1, smFull: false, gate: 0, still: 0, gnd: false, flew: false });
+const capTrail = (t) => {
+  const over = t.pts.length - TRAIL_CAP;
+  if (over > 0) { t.pts.splice(0, over); t.gate = Math.max(0, t.gate - over); t.sm = null; }
+};
+const trailBody = (cs, t) => (cs === selected ? t.pts : t.pts.slice(-Math.max(2, st.trailLen)));
+// fewer spline steps on long trails keeps a whole flight cheap to redraw
+const stepsFor = (n) => (n > 700 ? 1 : n > 250 ? 3 : 6);
 function drawTrail(t, a, tail) {
   if (!st.trails) return;
-  const last = t.pts[t.pts.length - 1];
+  const full = a.callsign === selected;
+  if (!full && a.isOnGround === true) { if (t.line) { trailLayer.removeLayer(t.line); t.line = null; } return; } // parked or taxiing aircraft show no trail unless selected
+  const body = trailBody(a.callsign, t), last = body[body.length - 1];
+  // the smoothed body is cached and rebuilt only when a point is added or the selection changes; the live tail is appended as-is
+  if (!t.sm || t.smV !== t.v || t.smFull !== full) { t.sm = smoothPts(body, stepsFor(body.length)); t.smV = t.v; t.smFull = full; }
   // add the aircraft's current position as an unsaved last vertex so the trail reaches the plane
-  const pts = tail && last && (last[0] !== tail[0] || last[1] !== tail[1]) ? t.pts.concat([tail]) : t.pts;
-  if (pts.length < 2) return;
-  const col = altColor(a.altitude || 0), g = smoothPts(pts);
-  if (!t.line) t.line = L.polyline(g, trailStyle(col)).addTo(trailLayer);
-  else { t.line.setLatLngs(g); t.line.setStyle({ color: col }); }
+  const g = tail && last && (last[0] !== tail[0] || last[1] !== tail[1]) ? t.sm.concat([tail]) : t.sm;
+  if (g.length < 2) return;
+  const col = altColor(a.altitude || 0), weight = full ? 3 : 2, opacity = full ? 0.95 : 0.75;
+  if (!t.line) t.line = L.polyline(g, { ...trailStyle(col), weight, opacity }).addTo(trailLayer);
+  else { t.line.setLatLngs(g); t.line.setStyle({ color: col, weight, opacity }); }
+}
+const redrawTrail = (cs) => { const t = trails.get(cs), a = A.get(cs); if (t && a) drawTrail(t, a, a.position ? ll(a.position) : null); };
+// Advance a trail by one observation. Used for live updates and for replaying the server's history, so both follow the same rules.
+// A flight runs from the gate: when an aircraft that has already flown takes off again, the trail restarts at the last place it
+// stood still for 2 minutes or more (its gate), so the old flight is dropped but the pushback and taxi are kept.
+function trailStep(t, p, gnd, gs, now, force) {
+  if (!gnd) {
+    if (t.gnd && t.flew) { t.pts = t.pts.slice(t.gate); t.gate = 0; t.sm = null; t.v++; } // second flight: start from the gate
+    t.flew = true;
+  } else if (gs < 1) {
+    if (!t.still) t.still = now; else if (now - t.still > 120000) t.gate = Math.max(0, t.pts.length - 1); // parked
+  } else t.still = 0;
+  t.gnd = gnd;
+  const lp = t.pts[t.pts.length - 1];
+  if (!lp || ((force || now - t.last >= TRAIL_MS) && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) >= 8)) {
+    t.pts.push(p); t.last = now; t.v++;
+    capTrail(t);
+  }
 }
 function recordTrail(a) {
   let t = trails.get(a.callsign);
-  if (!t) { t = { pts: [], last: 0, line: null }; trails.set(a.callsign, t); }
-  if (a.isOnGround === true || !a.position) return;
-  const now = Date.now(), p = ll(a.position), lp = t.pts[t.pts.length - 1];
-  if (!lp || (now - t.last >= TRAIL_MS && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) >= 8)) {
-    t.pts.push(p); t.last = now;
-    if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
-  }
+  if (!t) { t = newTrail(); trails.set(a.callsign, t); }
+  if (!a.position) return;
+  const p = ll(a.position);
+  trailStep(t, p, a.isOnGround === true, gsOf(a), Date.now(), false);
   drawTrail(t, a, p);
 }
+// Keep the trails across page reloads and reconnects (browser storage), so refreshing does not lose the flight so far.
+const TRAIL_KEY = "trails";
+let savedTrails = LS.get(TRAIL_KEY, null), trailsFor = null; // trailsFor: which server the trails in memory belong to
+function persistTrails() {
+  if (!trailsFor || !A.size) return;
+  const out = {};
+  for (const [cs, t] of trails) {
+    const ac = A.get(cs);
+    if (!ac || t.pts.length < 2) continue;
+    out[cs] = { p: ac.playerName || "", g: t.gate, f: t.flew ? 1 : 0, pts: t.pts.map((q) => [Math.round(q[0]), Math.round(q[1])]) };
+  }
+  LS.set(TRAIL_KEY, { server: trailsFor, t: Date.now(), a: out });
+}
+function savedTrail(ac) {
+  const s = savedTrails;
+  if (!s || s.server !== server || Date.now() - s.t > 45 * 60000) return null; // too old: the server's own history is better
+  const e = s.a?.[ac.callsign];
+  return e && e.p === (ac.playerName || "") ? e : null; // same callsign AND same player, so a reused callsign never inherits a trail
+}
+setInterval(persistTrails, 20000);
+window.addEventListener("pagehide", persistTrails);
 // Load the trails that already exist: the server keeps recent positions, so a freshly opened page
 // can draw where every aircraft has been instead of starting from empty.
 async function seedTrails() {
   const sv = server;
   try {
-    const mins = Math.max(1, Math.min(60, Math.ceil((st.trailLen * TRAIL_MS) / 60000)));
+    const mins = Math.max(1, Math.min(60, Math.ceil((trailCap() * TRAIL_MS) / 60000)));
     const j = await (await fetch(`/api/history?server=${sv}&minutes=${mins}`)).json();
     if (sv !== server || !j.frames?.length) return;
     const seeded = new Map();
     for (const f of j.frames) {
       for (const [cs, v] of Object.entries(f.a)) {
-        if (v[5] & 1) continue; // skip time spent on the ground
-        const p = [-v[1], v[0]];
-        let arr = seeded.get(cs);
-        if (!arr) seeded.set(cs, (arr = []));
-        const lp = arr[arr.length - 1];
-        if (lp) {
-          const d = Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]);
-          if (d > 5000) arr.length = 0; // a huge jump means the callsign was reused: start a fresh trail
-          else if (d < 8) continue;
-        }
-        arr.push(p);
+        let s = seeded.get(cs);
+        if (!s) seeded.set(cs, (s = newTrail()));
+        const p = [-v[1], v[0]], lp = s.pts[s.pts.length - 1];
+        if (lp && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) > 5000) Object.assign(s, newTrail()); // a huge jump means the callsign was reused: start a fresh trail
+        trailStep(s, p, !!(v[5] & 1), v[4] || 0, f.t, true); // the same rules as live updates, so gate, taxi and flight are all kept
       }
     }
-    for (const [cs, arr] of seeded) {
+    for (const [cs, s] of seeded) {
       const a = A.get(cs);
       if (!a) continue; // only aircraft that are still online
       let t = trails.get(cs);
-      if (!t) { t = { pts: [], last: 0, line: null }; trails.set(cs, t); }
-      t.pts = arr.concat(t.pts); // history first, then anything recorded live since the page opened
-      if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
+      if (!t) { t = newTrail(); trails.set(cs, t); }
+      const e = savedTrail(a); // a longer trail kept in this browser from an earlier visit beats the server's 60 min buffer
+      const base = e && e.pts.length > s.pts.length ? { pts: e.pts, gate: e.g || 0, flew: !!e.f } : s;
+      t.gate = t.gate > 0 ? t.gate + base.pts.length : base.gate; // anything recorded live since the page opened comes after the history
+      t.pts = base.pts.concat(t.pts); t.flew = t.flew || base.flew; t.sm = null; t.v++;
+      capTrail(t);
       drawTrail(t, a, a.position ? ll(a.position) : null);
     }
   } catch { /* history is optional: live trails still work */ }
 }
 function applyTrails() {
   trailLayer.clearLayers();
-  for (const t of trails.values()) {
-    t.line = null;
-    if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
-    if (st.trails && t.pts.length > 1) t.line = L.polyline(smoothPts(t.pts), trailStyle("#4cc2ff")).addTo(trailLayer);
+  for (const [cs, t] of trails) {
+    t.line = null; t.sm = null;
+    capTrail(t);
+    const a = A.get(cs);
+    if (a) drawTrail(t, a, a.position ? ll(a.position) : null);
   }
 }
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
@@ -465,12 +516,17 @@ function renderNearest() {
 function selectAircraft(cs, pan) {
   const prev = selected;
   selected = cs; focus = "cs";
-  const pa = A.get(prev); if (pa) drawOne(pa);
+  const pa = A.get(prev); if (pa) { drawOne(pa); redrawTrail(prev); } // previous flight drops back to its short trail
   const a = A.get(cs);
-  if (a) { drawOne(a); if (pan && a.position) map.panTo(ll(a.position)); }
+  if (a) { drawOne(a); redrawTrail(cs); if (pan && a.position) map.panTo(ll(a.position)); } // selected flight shows everything from the gate
   showTab("traffic"); renderDetail(); drawOverlays(); drawVectors(); updateHash();
 }
-function deselect() { const p = A.get(selected); selected = null; if (p) drawOne(p); renderDetail(); drawOverlays(); drawVectors(); updateHash(); }
+function deselect() {
+  const prev = selected, p = A.get(prev);
+  selected = null;
+  if (p) { drawOne(p); redrawTrail(prev); }
+  renderDetail(); drawOverlays(); drawVectors(); updateHash();
+}
 function renderDetail() {
   const a = A.get(selected), el = $("detail");
   if (!a) { el.className = "mute"; el.textContent = selected ? `${selected} is no longer online.` : "Click an aircraft."; return; }
@@ -662,7 +718,8 @@ function connect() {
   es = new EventSource(`/api/stream?server=${server}`);
   es.addEventListener("snapshot", (e) => {
     const d = JSON.parse(e.data);
-    A.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear();
+    persistTrails(); savedTrails = LS.get(TRAIL_KEY, null); // keep the flights so far: seedTrails() can restore them after the reset below
+    A.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear(); trailsFor = server;
     if (selected && !d.aircraft.some((a) => a.callsign === selected)) selected = null;
     for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); }
     atcData = d.controllers || []; atisData = d.atis || []; atclog = d.atclog || [];
