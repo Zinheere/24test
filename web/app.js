@@ -116,6 +116,9 @@ function buildMap() {
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
+  map.zoomControl.setPosition("bottomright"); // keep the +/- buttons clear of the info bar and the follow/fit buttons
+  map.setMaxBounds(L.latLngBounds(bounds).pad(0.6)); // stop the view drifting miles off the map
+  map.options.maxBoundsViscosity = 0.7;
   wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); routeLayer = L.layerGroup();
   vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup(); measureLayer = L.layerGroup();
 
@@ -127,9 +130,12 @@ function buildMap() {
 }
 
 // ---------- aircraft rendering ----------
+// Name to show for an aircraft: the callsign from its flight plan when it has one, otherwise the in-game callsign.
+// (a.callsign stays the in-game one internally because it is the key used for markers, trails and links.)
+function dc(a) { const c = a?.fp?.callsign; return typeof c === "string" && c.trim() && c.trim() !== "N/A" ? c.trim() : String(a?.callsign ?? ""); }
 function visible(a) {
   const q = $("q").value.trim().toLowerCase();
-  if (q && !(a.callsign.toLowerCase().includes(q) || String(a.playerName || "").toLowerCase().includes(q))) return false;
+  if (q && !(a.callsign.toLowerCase().includes(q) || dc(a).toLowerCase().includes(q) || String(a.playerName || "").toLowerCase().includes(q))) return false;
   if ($("fe").checked && !a.isEmergencyOccuring) return false;
   if ($("fa").checked && a.isOnGround === true) return false;
   return true;
@@ -142,7 +148,7 @@ function acIcon(a) {
   const cls = "ac" + (emg ? " emg" : "") + (ME && a.callsign === ME.callsign ? " me" : "") + (a.callsign === selected ? " sel" : "");
   let lbl = "";
   if (st.labels !== "off") {
-    lbl = `<span class="lb">${esc(a.callsign)}`;
+    lbl = `<span class="lb">${esc(dc(a))}`;
     if (st.labels === "full") lbl += `<br><i>${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))}${a.aircraftType ? " · " + esc(a.aircraftType) : ""}</i>`;
     lbl += "</span>";
   }
@@ -200,7 +206,7 @@ function drawAll() {
   const seen = new Set();
   for (const a of A.values()) if (a.position && visible(a)) { drawOne(a); seen.add(a.callsign); }
   for (const k of [...markers.keys()]) if (!seen.has(k)) rmMarker(k);
-  $("count").textContent = `${markers.size} of ${A.size} aircraft`;
+  updateEmptyState();
 }
 
 // trails
@@ -379,10 +385,10 @@ function proximityCheck() {
     if (b.callsign === ME.callsign || !b.position || b.isOnGround === true) continue;
     const d = dNM(ME.position, b.position), dv = Math.abs((b.altitude || 0) - (ME.altitude || 0));
     if (d > st.proxNm || dv > st.proxFt) continue;
-    proxNow.push({ cs: b.callsign, d, dv });
+    proxNow.push({ cs: dc(b), d, dv });
     const last = proxSeen.get(b.callsign) || 0;
     proxSeen.set(b.callsign, now);
-    if (now - last > 10000) { toast(`⚠ <b>${esc(b.callsign)}</b> is ${U.dist(d)} away, ${U.alt(dv)} ${b.altitude > ME.altitude ? "above" : "below"} you`, "bad"); notify("Traffic alert", `${b.callsign} ${U.dist(d)} away`); }
+    if (now - last > 10000) { toast(`⚠ <b>${esc(dc(b))}</b> is ${U.dist(d)} away, ${U.alt(dv)} ${b.altitude > ME.altitude ? "above" : "below"} you`, "bad"); notify("Traffic alert", `${dc(b)} ${U.dist(d)} away`); }
   }
 }
 function queueCheck() {
@@ -404,7 +410,7 @@ function meHtml() {
   for (const q of myQueue()) items.push(`Queue <b>#${q.pos}</b> ${esc(q.position)} ${esc(q.airport)}`);
   for (const ap of fp ? [up(fp.departing), up(fp.arriving)] : []) { const t = atisData.find((x) => x.airport === ap); if (t) items.push(`ATIS ${esc(ap)} <b>${esc(t.letter)}</b>`); }
   for (const p of proxNow) items.push(`<span class="bad">⚠ ${esc(p.cs)} ${U.dist(p.d)} · ${U.alt(p.dv)}</span>`);
-  return `<div class="big">${esc(a.callsign)} <span class="mute" style="font-weight:400">${esc(a.aircraftType || "")}</span></div><div class="items">${items.map((i) => `<span>${i}</span>`).join("")}</div>`;
+  return `<div class="big">${esc(dc(a))} <span class="mute" style="font-weight:400">${esc(a.aircraftType || "")}</span></div><div class="items">${items.map((i) => `<span>${i}</span>`).join("")}</div>`;
 }
 function updateMeUI() {
   const bar = $("ibar");
@@ -470,7 +476,7 @@ function renderDetail() {
   if (!a) { el.className = "mute"; el.textContent = selected ? `${selected} is no longer online.` : "Click an aircraft."; return; }
   const fp = a.fp, e = etaTo(a, destOf(a));
   el.className = "card";
-  el.innerHTML = `<b>${esc(a.callsign)}</b> ${a.isEmergencyOccuring ? '<span class="bad">EMERGENCY</span>' : ""} <a class="lnk small" data-act="clear">clear</a><br>
+  el.innerHTML = `<b>${esc(dc(a))}</b> ${a.isEmergencyOccuring ? '<span class="bad">EMERGENCY</span>' : ""} <a class="lnk small" data-act="clear">clear</a><br>
     ${esc(a.playerName)} · ${esc(a.aircraftType)}<br>
     Alt ${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))} GS<br>
     Hdg ${pad3(a.heading)}° · Wind ${esc(a.wind)}${a.isOnGround === true ? " · on ground" : ""}
@@ -480,12 +486,12 @@ function renderDetail() {
 let emgSeen = new Set(), emgInit = false;
 function renderEmg() {
   const list = [...A.values()].filter((a) => a.isEmergencyOccuring);
-  for (const a of list) { if (emgInit && !emgSeen.has(a.callsign)) { toast(`🚨 Emergency: <a class="lnk" data-cs="${esc(a.callsign)}">${esc(a.callsign)}</a> (${esc(a.aircraftType)})`, "bad", 15000); notify("Emergency", a.callsign); } emgSeen.add(a.callsign); }
+  for (const a of list) { if (emgInit && !emgSeen.has(a.callsign)) { toast(`🚨 Emergency: <a class="lnk" data-cs="${esc(a.callsign)}">${esc(dc(a))}</a> (${esc(a.aircraftType)})`, "bad", 15000); notify("Emergency", dc(a)); } emgSeen.add(a.callsign); }
   for (const k of [...emgSeen]) if (!list.some((a) => a.callsign === k)) emgSeen.delete(k);
   const el = $("emgFeed");
   if (!list.length) { el.className = "mute"; el.textContent = "None"; return; }
   el.className = "";
-  el.innerHTML = list.map((a) => `<div class="card"><a class="lnk" data-cs="${esc(a.callsign)}"><b>${esc(a.callsign)}</b></a> ${esc(a.aircraftType)}<br><span class="mute">${esc(a.playerName)} · ${U.alt(a.altitude || 0)}${a.fp ? ` · ${esc(up(a.fp.departing))}→${esc(up(a.fp.arriving))}` : ""}</span></div>`).join("");
+  el.innerHTML = list.map((a) => `<div class="card"><a class="lnk" data-cs="${esc(a.callsign)}"><b>${esc(dc(a))}</b></a> ${esc(a.aircraftType)}<br><span class="mute">${esc(a.playerName)} · ${U.alt(a.altitude || 0)}${a.fp ? ` · ${esc(up(a.fp.departing))}→${esc(up(a.fp.arriving))}` : ""}</span></div>`).join("");
 }
 function renderBusiest() {
   const el = $("busiest");
@@ -556,7 +562,7 @@ function renderApCard() {
   const all = [...A.values()];
   const inbound = all.filter((a) => a.isOnGround !== true && up(a.fp?.arriving) === icao).map((a) => ({ a, e: etaTo(a, ap) })).sort((x, y) => (x.e?.d ?? 1e9) - (y.e?.d ?? 1e9));
   const ground = all.filter((a) => a.isOnGround === true && (ap ? a.position && dNM(a.position, ap) <= 2 : up(a.fp?.departing) === icao));
-  const link = (a) => `<a class="lnk" data-cs="${esc(a.callsign)}">${esc(a.callsign)}</a>`;
+  const link = (a) => `<a class="lnk" data-cs="${esc(a.callsign)}">${esc(dc(a))}</a>`;
   h += `<hr><b>Inbound (${inbound.length})</b>` + (inbound.length ? `<table>${inbound.map(({ a, e }) => `<tr><td>${link(a)}</td><td>${e ? U.dist(e.d) : ""}</td><td>${e?.ete != null ? fmtDur(e.ete) : ""}</td></tr>`).join("")}</table>` : ' <span class="mute">none</span>');
   h += `<br><b>On the ground (${ground.length})</b> ` + (ground.length ? ground.map(link).join(", ") : '<span class="mute">none</span>');
   if (ACC.controller) {
@@ -746,7 +752,7 @@ function drawFrame() {
   replayLayer.clearLayers();
   for (const [cs, v] of Object.entries(f.a)) {
     const live = A.get(cs);
-    const fake = { callsign: cs, position: { x: v[0], y: v[1] }, altitude: v[2], heading: v[3], groundSpeed: v[4], isOnGround: !!(v[5] & 1), isEmergencyOccuring: !!(v[5] & 2), aircraftType: live?.aircraftType || "" };
+    const fake = { callsign: cs, fp: live?.fp, position: { x: v[0], y: v[1] }, altitude: v[2], heading: v[3], groundSpeed: v[4], isOnGround: !!(v[5] & 1), isEmergencyOccuring: !!(v[5] & 2), aircraftType: live?.aircraftType || "" };
     L.marker(ll(fake.position), { icon: acIcon(fake), interactive: false }).addTo(replayLayer);
   }
   $("rpSlider").value = replay.i;
@@ -802,7 +808,28 @@ function showTab(name) {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll("section[data-pane]").forEach((s) => { s.hidden = s.dataset.pane !== name; });
 }
-function syncFollowUI() { $("followChk").checked = st.follow; $("btnFollow").classList.toggle("on", st.follow); }
+function syncFollowUI() { $("followChk").checked = st.follow; $("btnFollow").classList.toggle("on", st.follow); $("btnFollow").setAttribute("aria-pressed", String(!!st.follow)); }
+// keyboard shortcuts: / search, F follow, M measure, 0 fit map, Esc clear selection or stop a tool
+function bindKeys() {
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target.tagName || "").toLowerCase(), typing = tag === "input" || tag === "textarea" || tag === "select";
+    if (e.key === "Escape") {
+      if (typing) { e.target.blur(); return; }
+      if (mode) setMode(mode); else if (selected) deselect();
+      return;
+    }
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "/") { e.preventDefault(); showTab("traffic"); $("q").focus(); $("q").select(); }
+    else if (e.key === "f" || e.key === "F") $("btnFollow").click();
+    else if (e.key === "m" || e.key === "M") { showTab("tools"); $("btnMeasure").click(); }
+    else if (e.key === "0") $("btnFit").click();
+  });
+}
+// friendly empty/zero states for the traffic list
+function updateEmptyState() {
+  const n = markers.size, total = A.size;
+  $("count").textContent = total ? `${n} of ${total} aircraft shown` : "No aircraft online on this server";
+}
 function bind(id, key, kind, after) {
   const el = $(id);
   if (kind === "chk") el.checked = !!st[key]; else el.value = st[key];
@@ -907,6 +934,7 @@ function bindUI() {
   requestAnimationFrame(animateFrame);
   drawAirports(); drawWaypoints();
   bindUI();
+  window.__uiReady = true; if (typeof initEnhancements === "function") initEnhancements(); // aligner, sidebar toggle, coords (ux.js, aligner.js)
   applyHash(true);
   connect();
   loadAccount();

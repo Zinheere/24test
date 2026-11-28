@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131a24">
 <title>ATC24 Live Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
@@ -10,40 +11,102 @@
 </head>
 <body>
 <div id="mapwrap">
-  <div id="map"></div>
+  <div id="map" aria-label="Live traffic map"></div>
   <div id="ibar" hidden></div>
-  <div id="toasts"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="coords" class="small" hidden title="Cursor position in studs. Click to copy."></div>
   <div id="mapbtns">
-    <button id="btnFollow" title="Follow my aircraft">◎</button>
-    <button id="btnFit" title="Fit whole map">⤢</button>
+    <button id="btnFollow" title="Follow my aircraft (F)" aria-label="Follow my aircraft" aria-pressed="false">◎</button>
+    <button id="btnFit" title="Fit whole map (0)" aria-label="Fit whole map">⤢</button>
+    <button id="btnAlign" title="Align map image: move and scale it (A)" aria-label="Align map image" aria-pressed="false">✥</button>
+    <button id="btnSide" title="Hide side panel (S)" aria-label="Toggle side panel" aria-pressed="false">◨</button>
   </div>
+
+  <div id="alignpanel" role="dialog" aria-label="Align map image" hidden>
+    <div class="ap-head">
+      <b>Align map image</b>
+      <span id="alState" class="small mute"></span>
+      <span class="grow"></span>
+      <button id="alMin" class="ghost" aria-label="Collapse or expand this panel" aria-expanded="true" title="Collapse">▾</button>
+    </div>
+    <div class="ap-body">
+      <div class="hint">Drag the image to move it. Drag a corner handle, or hold <kbd>Shift</kbd> and scroll, to scale. Arrow keys nudge (<kbd>Shift</kbd> ×10), <kbd>+</kbd> <kbd>−</kbd> scale.</div>
+
+      <div class="al-grid3">
+        <label>Centre X<input type="number" id="alCx" step="1"></label>
+        <label>Centre Y<input type="number" id="alCy" step="1"></label>
+        <label>Width <span id="alH" class="mute"></span><input type="number" id="alW" step="10" min="2000"></label>
+      </div>
+
+      <div class="al-tools">
+        <div class="pad" role="group" aria-label="Nudge image">
+          <span></span><button data-nudge="0,-1" aria-label="Move image up" title="Up">↑</button><span></span>
+          <button data-nudge="-1,0" aria-label="Move image left" title="Left">←</button><span class="dot"></span><button data-nudge="1,0" aria-label="Move image right" title="Right">→</button>
+          <span></span><button data-nudge="0,1" aria-label="Move image down" title="Down">↓</button><span></span>
+        </div>
+        <div class="al-col">
+          <label>Nudge step
+            <select id="alStep"><option value="1">1 stud</option><option value="10">10 studs</option><option value="100" selected>100 studs</option><option value="1000">1000 studs</option></select>
+          </label>
+          <div class="al-scale" role="group" aria-label="Scale image">
+            <button data-scale="0.95" title="Smaller 5%">−5%</button><button data-scale="0.99" title="Smaller 1%">−1%</button><button data-scale="1.01" title="Larger 1%">+1%</button><button data-scale="1.05" title="Larger 5%">+5%</button>
+          </div>
+        </div>
+        <label class="al-op">Image opacity<input type="range" id="alOpacity" min="15" max="100" value="100"></label>
+      </div>
+
+      <details class="al-fit">
+        <summary>Two-point fit <span class="mute small">(match two known airports automatically)</span></summary>
+        <div id="fitEmpty" class="hint" hidden>Needs at least two placed airports. Add them in Tools → Place airports &amp; waypoints.</div>
+        <div id="fitBody">
+          <div class="hint">Choose two airports far apart, press <b>Pick spot</b>, then click where that airport really is on the image. Scale and position are solved for you.</div>
+          <div class="fitrow"><b>A</b><select id="fitA" aria-label="First reference airport"></select><button id="fitPickA" data-pick="0">Pick spot</button><span id="fitStA" class="ok"></span></div>
+          <div class="fitrow"><b>B</b><select id="fitB" aria-label="Second reference airport"></select><button id="fitPickB" data-pick="1">Pick spot</button><span id="fitStB" class="ok"></span></div>
+          <div id="fitInfo" class="small mute"></div>
+        </div>
+      </details>
+
+      <div class="ap-foot">
+        <button id="alUndo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="alDefault" title="Go back to the default position from airports.json">Reset</button>
+        <button id="alCopy" title="Copy the bounds as JSON for airports.json">Copy JSON</button>
+        <span class="grow"></span>
+        <button id="alCancel" title="Discard changes (Esc)">Cancel</button>
+        <button id="alSave" class="primary" title="Save (Enter)">Save</button>
+      </div>
+    </div>
+  </div>
+
   <div id="replaybar" hidden>
-    <button id="rpPlay">▶</button>
-    <input type="range" id="rpSlider" min="0" max="0" value="0">
-    <span id="rpTime" class="mute"></span>
-    <select id="rpSpeed"><option value="10">10×</option><option value="25" selected>25×</option><option value="60">60×</option></select>
-    <button id="rpLive">Live</button>
+    <button id="rpPlay" aria-label="Play or pause replay">▶</button>
+    <input type="range" id="rpSlider" min="0" max="0" value="0" aria-label="Replay position">
+    <span id="rpTime" class="mute small"></span>
+    <select id="rpSpeed" aria-label="Replay speed"><option value="10">10×</option><option value="25" selected>25×</option><option value="60">60×</option></select>
+    <button id="rpLive">Back to live</button>
   </div>
 </div>
 
 <aside>
-  <div class="row">
-    <select id="srv" style="width:auto"><option value="main">Main server</option><option value="event">Event server</option></select>
-    <span id="badge" class="badge">connecting</span>
+  <div class="aside-head">
+    <div class="row">
+      <span class="brand">ATC24 <i>Live</i></span>
+      <select id="srv" aria-label="Server" style="flex:0 1 150px"><option value="main">Main server</option><option value="event">Event server</option></select>
+      <span id="badge" class="badge" role="status">connecting</span>
+    </div>
+    <nav id="tabs" role="tablist" aria-label="Panels">
+      <button data-tab="flight" class="on">Flight</button>
+      <button data-tab="traffic">Traffic</button>
+      <button data-tab="airports">Airports</button>
+      <button data-tab="atc">ATC</button>
+      <button data-tab="tools">Tools</button>
+    </nav>
   </div>
-  <nav id="tabs">
-    <button data-tab="flight" class="on">Flight</button>
-    <button data-tab="traffic">Traffic</button>
-    <button data-tab="airports">Airports</button>
-    <button data-tab="atc">ATC</button>
-    <button data-tab="tools">Tools</button>
-  </nav>
 
   <section data-pane="flight">
     <h3>My aircraft</h3>
     <div class="row" style="gap:6px">
-      <input type="text" id="meName" placeholder="Your Roblox username" autocomplete="off" autocapitalize="off">
-      <button id="meSave">Set</button>
+      <input type="text" id="meName" placeholder="Your Roblox username" autocomplete="off" autocapitalize="off" aria-label="Your Roblox username">
+      <button id="meSave" style="margin-bottom:6px">Set</button>
     </div>
     <label class="chk"><input type="checkbox" id="followChk"> Auto-follow my aircraft</label>
     <div id="meCard" class="mute">Enter your username to pin your flight.</div>
@@ -56,12 +119,12 @@
   </section>
 
   <section data-pane="traffic" hidden>
-    <input type="text" id="q" placeholder="Search callsign or player">
+    <input type="search" id="q" placeholder="Search callsign or player  ( / )" aria-label="Search aircraft" autocomplete="off">
     <label class="chk"><input type="checkbox" id="fe"> Emergencies only</label>
     <label class="chk"><input type="checkbox" id="fa"> Airborne only</label>
-    <div id="count" class="mute"></div>
-    <div class="small mute" style="margin:4px 0">Altitude colour
-      <div style="height:6px;border-radius:3px;background:linear-gradient(90deg,rgb(76,217,100),rgb(255,214,10) 25%,rgb(255,149,0) 50%,rgb(255,59,150) 75%,rgb(130,110,255))"></div>
+    <div id="count" class="mute small"></div>
+    <div class="small mute" style="margin:8px 0 4px">Altitude colour
+      <div style="height:6px;border-radius:3px;margin-top:4px;background:linear-gradient(90deg,rgb(76,217,100),rgb(255,214,10) 25%,rgb(255,149,0) 50%,rgb(255,59,150) 75%,rgb(130,110,255))"></div>
       <div class="row"><span>0</span><span>10k</span><span>20k</span><span>30k</span><span>40k ft</span></div>
     </div>
 
@@ -71,7 +134,7 @@
   </section>
 
   <section data-pane="airports" hidden>
-    <label class="chk"><input type="checkbox" id="onlyAtc"> Show only airports with ATC online</label>
+    <label class="chk"><input type="checkbox" id="onlyAtc"> Only airports with ATC online</label>
     <div class="legend"><i class="d tw"></i>Tower <i class="d gn"></i>Ground/Centre only <i class="d off"></i>Unstaffed</div>
     <h3>Airport</h3><div id="apCard" class="mute">Click an airport on the map or in the ATC tab.</div>
   </section>
@@ -83,82 +146,126 @@
   </section>
 
   <section data-pane="tools" hidden>
-    <h3>Measure</h3>
-    <div class="row" style="gap:6px"><button id="btnMeasure">Measure distance</button><span id="measureOut" class="mute"></span></div>
-
-    <h3>Replay</h3>
-    <div class="row" style="gap:6px">
-      <select id="rpMinutes"><option value="10">Last 10 min</option><option value="30" selected>Last 30 min</option><option value="60">Last 60 min</option></select>
-      <button id="rpLoad">Load</button>
-    </div>
-    <div id="rpInfo" class="mute"></div>
-
-    <h3>Share</h3>
-    <button id="btnShare">Copy link to current view</button>
-
-    <h3>Display</h3>
-    <div class="grid2">
-      <label>Theme<select id="setTheme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
-      <label>Units<select id="setUnits"><option value="av">ft · kt · NM</option><option value="met">m · km/h · km</option></select></label>
-      <label>Labels<select id="setLabels"><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></label>
-      <label>Speed vectors<select id="setVec"><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></label>
-    </div>
-    <label class="chk"><input type="checkbox" id="setTrails"> Trails</label>
-    <div class="grid2">
-      <label>Trail length (points)<input type="number" id="setTrailLen" min="5" max="300"></label>
-      <label>Airport radius (NM)<input type="number" id="setRadius" min="1" max="30"></label>
-    </div>
-
-    <h3>Alerts</h3>
-    <div class="grid2">
-      <label>Proximity (NM)<input type="number" id="setProxNm" min="0.5" max="20" step="0.5"></label>
-      <label>Vertical (ft)<input type="number" id="setProxFt" min="100" max="5000" step="100"></label>
-    </div>
-    <label>Also watch ATIS at (ICAOs, comma separated)<input type="text" id="setWatch" placeholder="IRFD, ISAU"></label>
-    <button id="btnNotify">Enable desktop notifications</button>
-
-    <h3>Fuel &amp; planning</h3>
-    <div class="grid2">
-      <label>Burn per hour<input type="number" id="setBurn" min="0" step="10"></label>
-      <label>Reserve (min)<input type="number" id="setReserve" min="0" step="5"></label>
-      <label>Planned cruise (real kt)<input type="number" id="setCruise" min="50" step="10"></label>
-    </div>
-
-
-    <h3>Map calibration</h3>
-    <div class="grid4">
-      <label>x min<input type="number" id="bXMin"></label><label>x max<input type="number" id="bXMax"></label>
-      <label>y min<input type="number" id="bYMin"></label><label>y max<input type="number" id="bYMax"></label>
-    </div>
-    <div class="row" style="gap:6px"><button id="bApply">Apply bounds</button><button id="bReset">Reset</button></div>
-    <div class="mute small">Stud extents covered by <code>assets/map.png</code>. Plot a known airport and tune until it lines up.</div>
-
-    <h3>Place airports &amp; waypoints</h3>
-    <button id="btnCal">Start placing</button>
-    <div id="calPanel" hidden>
-      <div class="grid2">
-        <label>Type<select id="calType"><option value="airport">Airport</option><option value="waypoint">Waypoint</option></select></label>
-        <label>Name<input type="text" id="calName" list="calList" placeholder="ICAO / name"></label>
+    <details class="grp" open>
+      <summary>Measure</summary>
+      <div class="gbody">
+        <div class="row" style="gap:8px"><button id="btnMeasure">Measure distance</button><span id="measureOut" class="mute small"></span></div>
+        <div class="hint">Click two points on the map. Shortcut: M. Esc to stop.</div>
       </div>
-      <datalist id="calList"></datalist>
-      <label id="calRwLbl">Runways (e.g. 09L, 27R or 09:92)<input type="text" id="calRw" placeholder="09, 27"></label>
-      <div class="mute small">Click the map to place it, or stand on the spot in game and press the button below.</div>
-      <div class="row" style="gap:6px;flex-wrap:wrap">
-        <button id="calHere">Use my position</button>
-        <button id="calExpAp">Export airports.json</button>
-        <button id="calExpWp">Export waypoints.json</button>
-        <button id="calClear">Clear local data</button>
-      </div>
-      <div id="calStatus" class="mute small"></div>
-      <div id="calMissing" class="small"></div>
-    </div>
+    </details>
 
-    <h3>Account</h3>
-    <div id="account" class="mute">…</div>
+    <details class="grp">
+      <summary>Replay</summary>
+      <div class="gbody">
+        <div class="row" style="gap:8px">
+          <select id="rpMinutes" aria-label="Replay length"><option value="10">Last 10 min</option><option value="30" selected>Last 30 min</option><option value="60">Last 60 min</option></select>
+          <button id="rpLoad" style="margin-bottom:6px">Load</button>
+        </div>
+        <div id="rpInfo" class="mute small"></div>
+      </div>
+    </details>
+
+    <details class="grp">
+      <summary>Share</summary>
+      <div class="gbody">
+        <button id="btnShare">Copy link to current view</button>
+      </div>
+    </details>
+
+    <details class="grp" open>
+      <summary>Display</summary>
+      <div class="gbody">
+        <div class="grid2">
+          <label>Theme<select id="setTheme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label>Units<select id="setUnits"><option value="av">ft · kt · NM</option><option value="met">m · km/h · km</option></select></label>
+          <label>Labels<select id="setLabels"><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></label>
+          <label>Speed vectors<select id="setVec"><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></label>
+        </div>
+        <label class="chk" style="margin-top:4px"><input type="checkbox" id="setTrails"> Show trails</label>
+        <div class="grid2">
+          <label>Trail length (points)<input type="number" id="setTrailLen" min="5" max="700"></label>
+          <label>Airport radius (NM)<input type="number" id="setRadius" min="1" max="30"></label>
+        </div>
+      </div>
+    </details>
+
+    <details class="grp">
+      <summary>Alerts</summary>
+      <div class="gbody">
+        <div class="grid2">
+          <label>Proximity (NM)<input type="number" id="setProxNm" min="0.5" max="20" step="0.5"></label>
+          <label>Vertical (ft)<input type="number" id="setProxFt" min="100" max="5000" step="100"></label>
+        </div>
+        <label>Also watch ATIS at (ICAOs, comma separated)<input type="text" id="setWatch" placeholder="IRFD, ISAU"></label>
+        <button id="btnNotify">Enable desktop notifications</button>
+      </div>
+    </details>
+
+    <details class="grp">
+      <summary>Fuel &amp; planning</summary>
+      <div class="gbody">
+        <div class="grid2">
+          <label>Burn per hour<input type="number" id="setBurn" min="0" step="10"></label>
+          <label>Reserve (min)<input type="number" id="setReserve" min="0" step="5"></label>
+          <label>Planned cruise (real kt)<input type="number" id="setCruise" min="50" step="10"></label>
+        </div>
+      </div>
+    </details>
+
+    <details class="grp">
+      <summary>Map calibration</summary>
+      <div class="gbody">
+        <button id="btnAlign2" class="primary">Align map image…</button>
+        <div id="calReadout" class="small mute" style="margin-top:8px"></div>
+        <div class="hint">Move and scale the image by dragging it, with a live preview. Or match two airports automatically with the two-point fit. Shortcut: <kbd>A</kbd>.</div>
+        <details class="sub">
+          <summary>Numeric bounds (advanced)</summary>
+          <div class="grid4">
+            <label>x min<input type="number" id="bXMin"></label><label>x max<input type="number" id="bXMax"></label>
+            <label>y min<input type="number" id="bYMin"></label><label>y max<input type="number" id="bYMax"></label>
+          </div>
+          <div class="row" style="gap:8px;justify-content:flex-start"><button id="bApply">Apply bounds</button><button id="bReset">Reset</button></div>
+          <div class="hint">Stud extents covered by <code>assets/map.png</code>. The y range follows the image's proportions. Applying reloads the page.</div>
+        </details>
+      </div>
+    </details>
+
+    <details class="grp">
+      <summary>Place airports &amp; waypoints</summary>
+      <div class="gbody">
+        <button id="btnCal">Start placing</button>
+        <div id="calPanel" hidden style="margin-top:8px">
+          <div class="grid2">
+            <label>Type<select id="calType"><option value="airport">Airport</option><option value="waypoint">Waypoint</option></select></label>
+            <label>Name<input type="text" id="calName" list="calList" placeholder="ICAO / name"></label>
+          </div>
+          <datalist id="calList"></datalist>
+          <label id="calRwLbl">Runways (e.g. 09L, 27R or 09:92)<input type="text" id="calRw" placeholder="09, 27"></label>
+          <div class="hint">Click the map to place it, or stand on the spot in game and press "Use my position".</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-start">
+            <button id="calHere">Use my position</button>
+            <button id="calExpAp">Export airports.json</button>
+            <button id="calExpWp">Export waypoints.json</button>
+            <button id="calClear">Clear local data</button>
+          </div>
+          <div id="calStatus" class="mute small"></div>
+          <div id="calMissing" class="small"></div>
+        </div>
+      </div>
+    </details>
+
+    <details class="grp">
+      <summary>Account</summary>
+      <div class="gbody"><div id="account" class="mute">…</div></div>
+    </details>
+
+    <div class="hint" style="margin-top:14px">Shortcuts: <kbd>/</kbd> search · <kbd>F</kbd> follow · <kbd>M</kbd> measure · <kbd>A</kbd> align map · <kbd>S</kbd> side panel · <kbd>0</kbd> fit map · <kbd>Esc</kbd> clear</div>
   </section>
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="app.js"></script>
+<script src="aligner.js"></script>
+<script src="ux.js"></script>
 </body>
 </html>

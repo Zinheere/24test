@@ -10,7 +10,18 @@ Open http://localhost:3000. Requires Node 20+.
 
 ## Before it looks right
 1. Put your PTFS map image at `web/assets/map.png`.
-2. Edit `BOUNDS` at the top of the script in `web/index.html` (stud extents of the image). Plot known airports and tune until they line up.
+2. Line the image up with the airports. No typing or reloading needed:
+   - Press **A** (or the ✥ button on the map) to open the map aligner.
+   - **Drag the image** to move it. **Drag a corner handle**, or hold **Shift** and scroll, to scale it.
+   - Or use **Two-point fit**: pick two placed airports far apart, click where each really is on the image, and scale and position are solved for you.
+   - Arrow keys nudge (Shift = x10), `+` / `-` scale, `Ctrl+Z` undoes, `Enter` saves, `Esc` cancels. The opacity slider lets you see the airport markers through the image.
+   - **Save** stores it in your browser. **Copy JSON** copies a `bounds` block; paste it into `web/airports.json` to make the alignment permanent for everyone.
+3. The old numeric fields are still available under Tools → Map calibration → Numeric bounds (advanced).
+
+Hover the map to see live stud coordinates in the bottom-left corner (click to copy).
+
+## Shortcuts
+`/` search · `F` follow · `M` measure · `A` align map · `S` hide/show side panel · `0` fit map · `Esc` clear
 
 ## API
 - `GET /api/snapshot?server=main|event`
@@ -21,4 +32,4 @@ Open http://localhost:3000. Requires Node 20+.
 Needs a Node host (not static hosting). Put a reverse proxy with HTTPS in front and disable response buffering for `/api/stream`.
 
 ## Not in v1
-Trails, ETA (needs `airports.json`), changed-only aircraft diffs, flight plan persistence, replay.
+Changed-only aircraft diffs, flight plan persistence.
