@@ -123,12 +123,15 @@ section[data-pane] { animation:fade .16s ease-out; }
 .empty { text-align:center; padding:14px 8px; color:var(--mute); border:1px dashed var(--line2); border-radius:var(--r); }
 
 /* ---------- aircraft markers ---------- */
-.ac { font-size:18px; line-height:18px; text-align:center; width:18px; height:18px; transition:filter .15s; }
+/* --ps = how much the icon is scaled: 1 normally, and more once the map is zoomed in far enough for the real aircraft to be bigger than the icon.
+   --zs (pixels per stud, set on #map by app.js) times --k (set per aircraft from its type) gives it. The `scale` property is used because
+   the icon's own transform is taken by its heading rotation. */
+.ac { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); scale:var(--ps); font-size:18px; line-height:18px; text-align:center; width:18px; height:18px; transition:filter .15s, scale .2s; }
 .ac svg { display:block; filter:drop-shadow(0 0 2px rgba(0,0,0,.65)); }
 .ac.emg { animation:p 1s infinite; color:var(--bad) !important; }
-.ac.me { outline:2px solid #fff; outline-offset:2px; border-radius:50%; background:rgba(76,194,255,.3); box-shadow:0 0 12px rgba(76,194,255,.7); }
-.ac.sel { outline:2px solid var(--acc); outline-offset:3px; border-radius:50%; box-shadow:0 0 14px rgba(76,194,255,.8); }
-.lb { position:absolute; left:23px; top:-5px; font-size:11px; font-weight:600; line-height:13px; color:#fff; white-space:nowrap; pointer-events:none; background:rgba(10,15,22,.72); padding:1px 6px 2px; border-radius:6px; border:1px solid rgba(255,255,255,.08); }
+.ac.me { outline:calc(2px / var(--ps, 1)) solid #fff; outline-offset:calc(2px / var(--ps, 1)); border-radius:50%; background:rgba(76,194,255,.3); box-shadow:0 0 calc(12px / var(--ps, 1)) rgba(76,194,255,.7); }
+.ac.sel { outline:calc(2px / var(--ps, 1)) solid var(--acc); outline-offset:calc(3px / var(--ps, 1)); border-radius:50%; box-shadow:0 0 calc(14px / var(--ps, 1)) rgba(76,194,255,.8); }
+.lb { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); position:absolute; left:calc(23px + (var(--ps) - 1) * 9px); top:-5px; font-size:11px; font-weight:600; line-height:13px; color:#fff; white-space:nowrap; pointer-events:none; background:rgba(10,15,22,.72); padding:1px 6px 2px; border-radius:6px; border:1px solid rgba(255,255,255,.08); transition:left .2s; }
 .lb i { font-style:normal; font-weight:400; color:#c7d2e0; font-size:10px; }
 [data-theme="light"] .lb { color:#111; background:rgba(255,255,255,.85); border-color:rgba(0,0,0,.08); } [data-theme="light"] .lb i { color:#333; }
 @keyframes p { 50% { opacity:.35; } }

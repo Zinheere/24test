@@ -144,8 +144,13 @@ function buildMap() {
   [wpLayer, apLayer, trailLayer, routeLayer, vecLayer, liveLayer, measureLayer].forEach((g) => g.addTo(map));
   map.on("click", (e) => mapClick(e.latlng));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
-  map.on("zoomend", () => $("map").classList.toggle("zl-low", map.getZoom() < -3));
+  // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
+  const zoomVar = (z) => $("map").style.setProperty("--zs", String(Math.pow(2, z)));
+  map.on("zoom", () => zoomVar(map.getZoom()));
+  map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
+  map.on("zoomend", () => { $("map").classList.toggle("zl-low", map.getZoom() < -3); zoomVar(map.getZoom()); });
   $("map").classList.toggle("zl-low", map.getZoom() < -3);
+  zoomVar(map.getZoom());
 }
 
 // ---------- aircraft rendering ----------
@@ -161,17 +166,35 @@ function visible(a) {
 }
 // top-down plane silhouette, nose pointing north; colour comes from the parent's CSS colour
 const PLANE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 1.5c.9 0 1.6.8 1.6 1.9v5.4l8.4 5v2.2l-8.4-2.5v4.6l2.3 1.9V23l-3.9-1.1L8.1 23v-1.5l2.3-1.9V15L2 17.5v-2.2l8.4-5V3.4c0-1.1.7-1.9 1.6-1.9z"/></svg>';
+// Real size on the map. A plane is drawn at least as large as the normal 18 px icon, and once the map is zoomed in far enough that its real
+// wingspan would be bigger than that, it grows with the map so it covers the same ground as the real aircraft. The size comes from the
+// aircraft type (wingspan in metres, estimated; unknown types count as a 36 m airliner) and the game's scale (1 NM = STUDS_PER_NM studs).
+const M_PER_STUD = 1852 / STUDS_PER_NM;
+const ICON_SPAN_PX = 16.5; // how wide the wings are in the 18 px icon (22 of its 24 units)
+const SPAN_M = [
+  [/a?380/, 80], [/747/, 68], [/777|a35\d|a34[56]/, 65], [/787|a33\d|a340|a30\d|a310/, 60], [/767/, 52],
+  [/e1[79]\d|e-?jet|embraer|erj|crj|\batr|dash|q400|dhc/, 28],
+  [/c-?1\d\d|cessna|piper|\bpa-?\d|cirrus|sr2\d|\bda\d\d|king ?air|pc-?12|tbm|baron|bonanza/, 11],
+];
+const spanCache = new Map();
+function spanMetres(type) {
+  const key = String(type || "").toLowerCase();
+  let v = spanCache.get(key);
+  if (v === undefined) { v = (SPAN_M.find(([re]) => re.test(key)) || [0, 36])[1]; spanCache.set(key, v); }
+  return v;
+}
 function acIcon(a) {
   const emg = a.isEmergencyOccuring, gnd = a.isOnGround === true;
   const col = gnd ? "#a3b1c6" : altColor(a.altitude || 0);
   const cls = "ac" + (emg ? " emg" : "") + (ME && a.callsign === ME.callsign ? " me" : "") + (a.callsign === selected ? " sel" : "");
+  const k = (spanMetres(a.aircraftType) / M_PER_STUD / ICON_SPAN_PX).toFixed(3); // icon scale per pixel-per-stud; style.css turns it into the size for the current zoom
   let lbl = "";
   if (st.labels !== "off") {
-    lbl = `<span class="lb">${esc(dc(a))}`;
+    lbl = `<span class="lb" style="--k:${k}">${esc(dc(a))}`;
     if (st.labels === "full") lbl += `<br><i>${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))}${a.aircraftType ? " · " + esc(a.aircraftType) : ""}</i>`;
     lbl += "</span>";
   }
-  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="color:${col};transform:rotate(${Number(a.heading) || 0}deg)">${PLANE_SVG}</div>${lbl}` });
+  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="--k:${k};color:${col};transform:rotate(${Number(a.heading) || 0}deg)">${PLANE_SVG}</div>${lbl}` });
 }
 function rmMarker(cs) { const m = markers.get(cs); if (m) { liveLayer.removeLayer(m); markers.delete(cs); } }
 // Dead reckoning: between server updates each plane keeps moving at its last reported speed and heading.
@@ -387,7 +410,20 @@ function applyTrails() {
 }
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
 
-// speed vectors: where the aircraft will be in 60 s at its current ground speed and heading
+// Turn rate of each aircraft, worked out from how its heading changes between updates, so the vectors can curve when it turns.
+const TURN_MAX = 8;   // deg/s: anything faster is noise (a standard-rate turn is 3 deg/s)
+const TURN_MIN = 0.4; // deg/s: slower than this is heading rounding, so the vector stays straight
+const turns = new Map(); // callsign -> { h: heading, t: when it was taken, rate: smoothed deg/s, positive = turning right }
+function noteTurn(a) {
+  const now = Date.now(), h = Number(a.heading) || 0, p = turns.get(a.callsign);
+  if (!p || now - p.t > 15000) { turns.set(a.callsign, { h, t: now, rate: 0 }); return; }
+  const dt = (now - p.t) / 1000;
+  if (dt < 1.5) return; // too soon to tell a turn from rounding: keep the older sample
+  const dh = ((h - p.h + 540) % 360) - 180; // shortest way round, -180..180
+  p.rate = p.rate * 0.5 + (dh / dt) * 0.5; p.h = h; p.t = now;
+}
+// speed vectors: where the aircraft will be in 60 s at its current ground speed, heading and turn rate
+
 function drawVectors() {
   vecLayer.clearLayers();
   if (st.vec === "off") return;
@@ -396,9 +432,16 @@ function drawVectors() {
   else { if (ME) targets.push(ME); const s = A.get(selected); if (s && s !== ME) targets.push(s); }
   for (const a of targets) {
     if (!a.position || a.isOnGround === true) continue;
-    const d = gsOf(a) * GAME_KT_TO_STUDS_S * 60, h = (Number(a.heading) || 0) * Math.PI / 180;
-    const end = { x: a.position.x + Math.sin(h) * d, y: a.position.y - Math.cos(h) * d };
-    L.polyline([ll(a.position), ll(end)], { weight: 2, color: "#fff", opacity: 0.9, interactive: false }).addTo(vecLayer); // solid white
+    const v = gsOf(a) * GAME_KT_TO_STUDS_S, r = Math.max(-TURN_MAX, Math.min(TURN_MAX, turns.get(a.callsign)?.rate || 0));
+    const turning = Math.abs(r) >= TURN_MIN, n = turning ? 30 : 1, dt = 60 / n, w = (turning ? r : 0) * Math.PI / 180; // w: turn rate in rad/s, positive = right
+    let h = (Number(a.heading) || 0) * Math.PI / 180, x = a.position.x, y = a.position.y;
+    const line = [ll(a.position)];
+    for (let i = 0; i < n; i++) { // follow the turn: each step flies at the heading half-way through the step, so the length matches the straight vector
+      const hm = h + w * dt / 2;
+      x += Math.sin(hm) * v * dt; y -= Math.cos(hm) * v * dt; h += w * dt;
+      line.push(ll({ x, y }));
+    }
+    L.polyline(line, { weight: 2, color: "#fff", opacity: 0.45, interactive: false, lineCap: "round" }).addTo(vecLayer); // solid white, see-through
   }
 }
 
@@ -802,11 +845,11 @@ function afterUpdate(forceHeavy) {
 function applyDelta(d) {
   for (const a of d.upsert || []) {
     const wasMe = ME && a.callsign === ME.callsign;
-    A.set(a.callsign, a); recordTrail(a);
+    A.set(a.callsign, a); recordTrail(a); noteTurn(a);
     if (visible(a)) drawOne(a); else rmMarker(a.callsign);
     if (wasMe) ME = a;
   }
-  for (const cs of d.remove || []) { A.delete(cs); rmMarker(cs); dropTrail(cs); }
+  for (const cs of d.remove || []) { A.delete(cs); rmMarker(cs); dropTrail(cs); turns.delete(cs); }
   afterUpdate(false);
 }
 function connect() {
@@ -815,9 +858,9 @@ function connect() {
   es.addEventListener("snapshot", (e) => {
     const d = JSON.parse(e.data);
     persistTrails(); savedTrails = LS.get(TRAIL_KEY, null); // keep the flights so far: seedTrails() can restore them after the reset below
-    A.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear(); trailsFor = server;
+    A.clear(); turns.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear(); trailsFor = server;
     if (selected && !d.aircraft.some((a) => a.callsign === selected)) selected = null;
-    for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); }
+    for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); noteTurn(a); }
     atcData = d.controllers || []; atisData = d.atis || []; atclog = d.atclog || [];
     atisCheck(atisData); ME = findMe();
     drawAll(); drawAirports(); renderAtc(); renderAtis(); renderAtcLog(); setBadge(d.status);
