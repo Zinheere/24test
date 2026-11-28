@@ -479,7 +479,7 @@ function bindRightLines() {
   });
   c.addEventListener("pointermove", (e) => {
     if (!d || e.pointerId !== d.id) return;
-    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return; // a click, not a drag
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 1) return; // a click, not a drag: the line and headings appear on the first pixel of movement
     d.moved = true; d.b = pt(e);
     drawRcLine(d.g, d.a, d.b);
   });
