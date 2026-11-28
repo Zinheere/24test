@@ -1,0 +1,12 @@
+{
+  "name": "atc24-map",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --env-file=.env server/index.js"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
