@@ -27,7 +27,7 @@ const LS = {
 };
 const STUDS_PER_NM = 3307.14286;
 const GAME_KT_TO_STUDS_S = 0.5442765;
-const MIN_ZOOM = -9, MAX_PAD = 2; // how far the view may zoom out, and how far past the map edge it may roam (map-widths / 2)
+const MIN_ZOOM = -14, MAX_PAD = 8; // how far the view may zoom out, and how far past the map edge it may roam (map-widths / 2)
 const TRAIL_CAP = 6000;           // safety cap for "full trail from takeoff" (about 8 h at one point per 5 s)
 const realKt = (k) => k * 0.592172785;
 const ll = (p) => [-p.y, p.x];
