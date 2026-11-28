@@ -94,7 +94,8 @@ let lastHeavy = 0, meSeen = false;
 function buildMap() {
   const b = getBounds();
   const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
-  map = L.map("map", { crs: L.CRS.Simple, minZoom: -6, maxZoom: 3, zoomSnap: 0.25, attributionControl: false, preferCanvas: true });
+  // SVG renderer (not canvas) keeps trails/lines crisp at every zoom level; maxZoom 6 allows deep zoom-in
+  map = L.map("map", { crs: L.CRS.Simple, minZoom: -6, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false });
   L.imageOverlay("assets/map.png", bounds).addTo(map);
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
@@ -164,7 +165,7 @@ function smoothPts(pts, steps = 6) {
   out.push(pts[pts.length - 1]);
   return out;
 }
-const trailStyle = (col) => ({ weight: 2, opacity: 0.7, color: col, smoothFactor: 0.5, lineJoin: "round", lineCap: "round", interactive: false });
+const trailStyle = (col) => ({ weight: 2, opacity: 0.75, color: col, smoothFactor: 0, noClip: true, lineJoin: "round", lineCap: "round", interactive: false });
 function recordTrail(a) {
   let t = trails.get(a.callsign);
   if (!t) { t = { pts: [], last: 0, line: null }; trails.set(a.callsign, t); }
