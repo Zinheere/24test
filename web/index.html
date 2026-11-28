@@ -96,8 +96,7 @@
     <nav id="tabs" role="tablist" aria-label="Panels">
       <button data-tab="flight" class="on">Flight</button>
       <button data-tab="traffic">Traffic</button>
-      <button data-tab="airports">Airports</button>
-      <button data-tab="atc">ATC</button>
+      <button data-tab="airports">Airports &amp; ATC</button>
       <button data-tab="tools">Tools</button>
     </nav>
   </div>
@@ -134,15 +133,18 @@
   </section>
 
   <section data-pane="airports" hidden>
-    <label class="chk"><input type="checkbox" id="onlyAtc"> Only airports with ATC online</label>
-    <div class="legend"><i class="d tw"></i>Tower <i class="d gn"></i>Ground/Centre only <i class="d off"></i>Unstaffed</div>
-    <h3>Airport</h3><div id="apCard" class="mute">Click an airport on the map or in the ATC tab.</div>
-  </section>
-
-  <section data-pane="atc" hidden>
-    <h3>Controllers</h3><div id="atc"></div>
-    <h3>Recent changes</h3><div id="atclog" class="mute">None yet</div>
-    <h3>ATIS</h3><div id="atis"></div>
+    <!-- the chosen airport: ATC, ATIS, wind and runways, inbound and ground traffic. Shown only while an airport is open (Esc or ✕ closes it). -->
+    <div id="apCard" class="card apcard" hidden aria-live="polite"></div>
+    <input type="search" id="apQ" placeholder="Search airport or controller  (Enter opens first)" aria-label="Search airports or controllers" autocomplete="off" style="margin-top:12px">
+    <div id="apFilter" class="seg" role="group" aria-label="Which airports to list">
+      <button type="button" data-f="all">All</button><button type="button" data-f="atc" title="Only airports with ATC online (also on the map)">ATC online</button><button type="button" data-f="route" title="Your departure and arrival">My route</button>
+    </div>
+    <div class="row small mute" style="margin:0 0 6px;flex-wrap:wrap"><span id="apCount"></span><span class="legend" style="margin:0"><i class="d tw"></i>Tower <i class="d gn"></i>Limited <i class="d off"></i>No ATC</span></div>
+    <div id="apList" aria-label="Airports"></div>
+    <details class="grp">
+      <summary>Recent ATC changes</summary>
+      <div class="gbody"><div id="atclog" class="mute">None yet</div></div>
+    </details>
   </section>
 
   <section data-pane="tools" hidden>
@@ -266,6 +268,7 @@
     <div class="hint" style="margin-top:14px">Shortcuts: <kbd>/</kbd> search · <kbd>F</kbd> follow · <kbd>M</kbd> measure · <kbd>A</kbd> align map · <kbd>S</kbd> side panel · <kbd>0</kbd> fit map · <kbd>Esc</kbd> clear</div>
   </section>
 </aside>
+<div id="sideResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel: drag, or use the arrow keys. Double-click to reset." tabindex="0" title="Drag to resize · double-click to reset"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="tiles.js"></script>
