@@ -219,20 +219,64 @@ function smoothPts(pts, steps = 6) {
   return out;
 }
 const trailStyle = (col) => ({ weight: 2, opacity: 0.75, color: col, smoothFactor: 0, noClip: true, lineJoin: "round", lineCap: "round", interactive: false });
+// One stored point every TRAIL_MS, the same spacing the server uses for its history buffer, so trails
+// loaded from history and trails recorded live line up and last the same amount of time.
+const TRAIL_MS = 5000;
+function drawTrail(t, a, tail) {
+  if (!st.trails) return;
+  const last = t.pts[t.pts.length - 1];
+  // add the aircraft's current position as an unsaved last vertex so the trail reaches the plane
+  const pts = tail && last && (last[0] !== tail[0] || last[1] !== tail[1]) ? t.pts.concat([tail]) : t.pts;
+  if (pts.length < 2) return;
+  const col = altColor(a.altitude || 0), g = smoothPts(pts);
+  if (!t.line) t.line = L.polyline(g, trailStyle(col)).addTo(trailLayer);
+  else { t.line.setLatLngs(g); t.line.setStyle({ color: col }); }
+}
 function recordTrail(a) {
   let t = trails.get(a.callsign);
   if (!t) { t = { pts: [], last: 0, line: null }; trails.set(a.callsign, t); }
   if (a.isOnGround === true || !a.position) return;
   const now = Date.now(), p = ll(a.position), lp = t.pts[t.pts.length - 1];
-  // sample often and in small steps so the curve has plenty of points to follow
-  if (lp && (now - t.last < 1500 || Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) < 8)) return;
-  t.pts.push(p); t.last = now;
-  if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
-  if (st.trails && t.pts.length > 1) {
-    const col = altColor(a.altitude || 0);
-    if (!t.line) t.line = L.polyline(smoothPts(t.pts), trailStyle(col)).addTo(trailLayer);
-    else { t.line.setLatLngs(smoothPts(t.pts)); t.line.setStyle({ color: col }); }
+  if (!lp || (now - t.last >= TRAIL_MS && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) >= 8)) {
+    t.pts.push(p); t.last = now;
+    if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
   }
+  drawTrail(t, a, p);
+}
+// Load the trails that already exist: the server keeps recent positions, so a freshly opened page
+// can draw where every aircraft has been instead of starting from empty.
+async function seedTrails() {
+  const sv = server;
+  try {
+    const mins = Math.max(1, Math.min(60, Math.ceil((st.trailLen * TRAIL_MS) / 60000)));
+    const j = await (await fetch(`/api/history?server=${sv}&minutes=${mins}`)).json();
+    if (sv !== server || !j.frames?.length) return;
+    const seeded = new Map();
+    for (const f of j.frames) {
+      for (const [cs, v] of Object.entries(f.a)) {
+        if (v[5] & 1) continue; // skip time spent on the ground
+        const p = [-v[1], v[0]];
+        let arr = seeded.get(cs);
+        if (!arr) seeded.set(cs, (arr = []));
+        const lp = arr[arr.length - 1];
+        if (lp) {
+          const d = Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]);
+          if (d > 5000) arr.length = 0; // a huge jump means the callsign was reused: start a fresh trail
+          else if (d < 8) continue;
+        }
+        arr.push(p);
+      }
+    }
+    for (const [cs, arr] of seeded) {
+      const a = A.get(cs);
+      if (!a) continue; // only aircraft that are still online
+      let t = trails.get(cs);
+      if (!t) { t = { pts: [], last: 0, line: null }; trails.set(cs, t); }
+      t.pts = arr.concat(t.pts); // history first, then anything recorded live since the page opened
+      if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
+      drawTrail(t, a, a.position ? ll(a.position) : null);
+    }
+  } catch { /* history is optional: live trails still work */ }
 }
 function applyTrails() {
   trailLayer.clearLayers();
@@ -620,6 +664,7 @@ function connect() {
     drawAll(); drawAirports(); renderAtc(); renderAtis(); renderAtcLog(); setBadge(d.status);
     afterUpdate(true);
     emgInit = true;
+    seedTrails(); // draw the trails that already exist, from the server's history buffer
   });
   es.addEventListener("aircraft", (e) => applyDelta(JSON.parse(e.data)));
   es.addEventListener("controllers", (e) => { atcData = JSON.parse(e.data); renderAtc(); drawAirports(); queueCheck(); updateMeUI(); if (selectedAp) renderApCard(); });
