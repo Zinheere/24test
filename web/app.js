@@ -259,8 +259,8 @@ const trailBody = (cs, t) => (cs === selected ? t.pts : t.pts.slice(-Math.max(2,
 // fewer spline steps on long trails keeps a whole flight cheap to redraw
 const stepsFor = (n) => (n > 700 ? 1 : n > 250 ? 3 : 6);
 function drawTrail(t, a, tail) {
-  if (!st.trails) return;
   const full = a.callsign === selected;
+  if (!st.trails && !full) { if (t.line) { trailLayer.removeLayer(t.line); t.line = null; } return; } // trails switched off: only the selected flight still shows its trail
   if (!full && a.isOnGround === true) { if (t.line) { trailLayer.removeLayer(t.line); t.line = null; } return; } // parked or taxiing aircraft show no trail unless selected
   const body = trailBody(a.callsign, t), last = body[body.length - 1];
   // the smoothed body is cached and rebuilt only when a point is added or the selection changes; the live tail is appended as-is
@@ -350,6 +350,31 @@ async function seedTrails() {
       drawTrail(t, a, a.position ? ll(a.position) : null);
     }
   } catch { /* history is optional: live trails still work */ }
+}
+// The server's 60 minute history only reaches back so far, so a long flight would lose its start. When a flight is selected, ask the server
+// for its whole recorded track (kept since the aircraft appeared) and use it when it is longer than what is held here.
+const trackAsked = new Map(); // "server:callsign" -> when it was last asked for, so repeated clicks do not hammer the server
+async function loadFullTrail(cs) {
+  const sv = server, key = sv + ":" + cs, now = Date.now();
+  if (!A.get(cs) || now - (trackAsked.get(key) || 0) < 30000) return;
+  trackAsked.set(key, now);
+  try {
+    const j = await (await fetch(`/api/track?server=${sv}&callsign=${encodeURIComponent(cs)}`)).json();
+    const cur = A.get(cs);
+    if (sv !== server || !cur || !j.pts?.length || (j.player || "") !== (cur.playerName || "")) return; // not the same pilot: a reused callsign must not inherit a trail
+    const s = newTrail(); // replayed with the same rules as live updates, so gate, taxi and flight are all kept
+    for (const [ts, x, y, gs, fl] of j.pts) {
+      const p = [-y, x], lp = s.pts[s.pts.length - 1];
+      if (lp && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) > 5000) Object.assign(s, newTrail());
+      trailStep(s, p, !!(fl & 1), gs || 0, ts, true);
+    }
+    let t = trails.get(cs);
+    if (!t) { t = newTrail(); trails.set(cs, t); }
+    if (s.pts.length <= t.pts.length) return; // what is already here is as long or longer
+    Object.assign(t, { pts: s.pts, gate: s.gate, flew: s.flew, gnd: s.gnd, still: s.still, last: s.last, sm: null });
+    t.v++; capTrail(t);
+    drawTrail(t, cur, cur.position ? ll(cur.position) : null);
+  } catch { /* the server may not offer tracks: the trail already held here is still drawn */ }
 }
 function applyTrails() {
   trailLayer.clearLayers();
@@ -591,6 +616,7 @@ function selectAircraft(cs, pan) {
   const a = A.get(cs);
   if (a) { drawOne(a); redrawTrail(cs); if (pan && a.position) map.panTo(ll(a.position)); } // selected flight shows everything from the gate
   showTab("traffic"); renderDetail(); drawOverlays(); drawVectors(); updateHash();
+  if (a) loadFullTrail(cs); // the server may hold more of this flight than the page does: fetch it so the whole trail shows
 }
 function deselect() {
   const prev = selected, p = A.get(prev);

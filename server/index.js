@@ -144,6 +144,39 @@ setInterval(() => {
   }
 }, 60000);
 
+// ---------- flight tracks (in memory) ----------
+// The history buffer below only reaches back HISTORY_MINUTES, so a long flight would lose its start. Each aircraft's own track is
+// therefore kept for as long as it stays online (capped), and the client asks for it when a flight is selected so the whole trail shows.
+// point = [t, x, y, groundSpeed, flags], flags: 1 = on ground, 2 = emergency
+const TRACK_CAP = 6000; // same as TRAIL_CAP in web/app.js: about 8 h at one point per 5 s
+const TRACK_KEEP_MS = 10 * 60000; // an aircraft that has been gone this long loses its track
+const tracks = { main: new Map(), event: new Map() }; // callsign -> { player, pts, seen }
+setInterval(() => {
+  const now = Date.now();
+  for (const sv of ["main", "event"]) {
+    const m = tracks[sv];
+    if (!isStale(sv)) {
+      for (const [cs, p] of Object.entries(S[sv].aircraft)) {
+        if (!p?.position) continue;
+        const x = Math.round(p.position.x), y = Math.round(p.position.y), player = p.playerName || "";
+        const gs = Math.round(p.groundSpeed ?? p.speed ?? 0), fl = (p.isOnGround === true ? 1 : 0) | (p.isEmergencyOccuring ? 2 : 0);
+        let tr = m.get(cs);
+        const lp = tr?.pts[tr.pts.length - 1];
+        // a different player, or a huge jump, means the callsign was reused: start a new track
+        if (!tr || tr.player !== player || (lp && Math.abs(lp[1] - x) + Math.abs(lp[2] - y) > 5000)) { tr = { player, pts: [], seen: now }; m.set(cs, tr); }
+        tr.seen = now;
+        const n = tr.pts.length, last = tr.pts[n - 1], prev = tr.pts[n - 2];
+        const near = (q) => q && Math.abs(q[1] - x) + Math.abs(q[2] - y) < 8;
+        // standing still: keep only the first and the latest sample, so a long wait at the gate takes two points but the client can still see how long it lasted
+        if (gs < 1 && last && prev && last[3] < 1 && prev[3] < 1 && near(last) && near(prev)) { last[0] = now; last[4] = fl; continue; }
+        tr.pts.push([now, x, y, gs, fl]);
+        if (tr.pts.length > TRACK_CAP) tr.pts.splice(0, tr.pts.length - TRACK_CAP);
+      }
+    }
+    for (const [cs, tr] of m) if (now - tr.seen > TRACK_KEEP_MS) m.delete(cs);
+  }
+}, C.historyEvery);
+
 // ---------- history buffer (in memory) ----------
 // frame = { t, a: { callsign: [x, y, alt, hdg, groundSpeed, flags] } }, flags: 1 = on ground, 2 = emergency
 const hist = { main: [], event: [] };
@@ -365,6 +398,10 @@ http.createServer((req, res) => {
     const since = Date.now() - minutes * 60000;
     const frames = hist[server].filter((f) => f.t >= since).filter((_, i) => i % step === 0);
     return json(res, 200, { interval: C.historyEvery * step, frames });
+  }
+  if (url.pathname === "/api/track") { // the whole recorded track of one aircraft, for drawing its full trail
+    const tr = tracks[server].get(url.searchParams.get("callsign") || "");
+    return json(res, 200, tr ? { player: tr.player, interval: C.historyEvery, pts: tr.pts } : { player: "", interval: C.historyEvery, pts: [] });
   }
   if (url.pathname === "/api/me") {
     const s = readSession(req);
