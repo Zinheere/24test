@@ -47,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min
+const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "all", trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -398,7 +398,7 @@ function drawVectors() {
     if (!a.position || a.isOnGround === true) continue;
     const d = gsOf(a) * GAME_KT_TO_STUDS_S * 60, h = (Number(a.heading) || 0) * Math.PI / 180;
     const end = { x: a.position.x + Math.sin(h) * d, y: a.position.y - Math.cos(h) * d };
-    L.polyline([ll(a.position), ll(end)], { weight: 2, color: "#fff", opacity: 0.85, dashArray: "4 3", interactive: false }).addTo(vecLayer);
+    L.polyline([ll(a.position), ll(end)], { weight: 2, color: "#fff", opacity: 0.9, interactive: false }).addTo(vecLayer); // solid white
   }
 }
 
@@ -440,9 +440,8 @@ function bindRightLines() {
   const end = (e) => {
     if (!d || e.pointerId !== d.id) return;
     const cur = d; d = null;
-    if (e.type === "pointercancel" || (cur.moved && !cur.b)) { rcLayer.removeLayer(cur.g); return; }
-    if (cur.moved) { rcLines.push({ a: cur.a, b: cur.b, g: cur.g }); return; }
-    // plain right-click: remove the line under the cursor, if there is one
+    if (e.type === "pointercancel" || cur.moved) { rcLayer.removeLayer(cur.g); return; } // the line only shows while the button is held: releasing removes it
+    // plain right-click (no drag): nothing is left on the map to remove, but any older kept line under the cursor is still cleared
     rcLayer.removeLayer(cur.g);
     const at = map.mouseEventToContainerPoint(e);
     let best = null, bd = 12; // within 12 px
