@@ -1,10 +1,13 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 
 const env = process.env;
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WEB = path.join(ROOT, "web");
 const C = {
   port: +env.PORT || 3000,
   wss: env.UPSTREAM_WSS || "wss://24data.ptfs.app/wss",
@@ -12,8 +15,18 @@ const C = {
   every: +env.BROADCAST_INTERVAL_MS || 1000,
   stale: +env.STALE_AFTER_MS || 10000,
   fpTtl: (+env.FLIGHTPLAN_TTL_MIN || 30) * 60000,
+  dataDir: env.DATA_DIR || path.join(ROOT, "data"),
+  historyMin: +env.HISTORY_MINUTES || 60,
+  historyEvery: +env.HISTORY_INTERVAL_MS || 5000,
+  keepAlive: (env.KEEPALIVE_URL || env.RENDER_EXTERNAL_URL || "").replace(/\/$/, ""),
+  discord: {
+    id: env.DISCORD_CLIENT_ID || "",
+    secret: env.DISCORD_CLIENT_SECRET || "",
+    redirect: env.DISCORD_REDIRECT_URI || "",
+  },
+  sessionSecret: env.SESSION_SECRET || crypto.randomBytes(32).toString("hex"),
 };
-const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), "../web");
+const discordOn = !!(C.discord.id && C.discord.secret && C.discord.redirect);
 
 // ---------- state store ----------
 const S = {
@@ -21,10 +34,13 @@ const S = {
   event: { aircraft: {}, updatedAt: null },
   plans: new Map(), // robloxName -> plan
   controllers: [],
+  controllersInit: false,
+  atclog: [], // recent staffing changes, newest last
   atis: new Map(), // airport -> ATIS
   wsUp: false,
 };
 const dirty = { main: false, event: false };
+let plansDirty = false;
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
 function setAircraft(server, d, s) {
@@ -32,10 +48,26 @@ function setAircraft(server, d, s) {
   S[server] = { aircraft: d, updatedAt: s || new Date().toISOString() };
   dirty[server] = true;
 }
+
 function setControllers(d) {
   if (!Array.isArray(d)) return;
+  // log staffing changes (skip the very first load, which is just the initial state)
+  if (S.controllersInit) {
+    const key = (p) => `${p.airport}|${p.position}`;
+    const prev = new Map(S.controllers.map((p) => [key(p), p]));
+    const now = Date.now();
+    for (const p of d) {
+      const o = prev.get(key(p));
+      const before = o?.holder ?? null;
+      const after = p.holder ?? null;
+      if (before !== after) S.atclog.push({ t: now, airport: p.airport, position: p.position, holder: after, prev: before });
+    }
+    if (S.atclog.length > 150) S.atclog.splice(0, S.atclog.length - 150);
+  }
+  S.controllersInit = true;
   S.controllers = d;
   emit("controllers", d);
+  emit("atclog", S.atclog);
 }
 function setAtis(d) {
   const list = Array.isArray(d) ? d : [d];
@@ -47,19 +79,60 @@ function setPlan(server, d) {
   const now = Date.now();
   S.plans.set(d.robloxName, { ...d, server, receivedAt: now, lastSeen: now });
   dirty[server] = true;
+  plansDirty = true;
 }
+const pubPlan = (p) =>
+  p && {
+    robloxName: p.robloxName,
+    callsign: p.callsign,
+    realcallsign: p.realcallsign,
+    aircraft: p.aircraft,
+    flightrules: p.flightrules,
+    departing: p.departing,
+    arriving: p.arriving,
+    route: p.route,
+    flightlevel: p.flightlevel,
+  };
 function view(server) {
   const byCs = new Map();
   for (const p of S.plans.values()) if (p.realcallsign) byCs.set(p.realcallsign, p);
   return Object.entries(S[server].aircraft).map(([callsign, a]) => ({
     callsign,
     ...a,
-    fp: S.plans.get(a.playerName) || byCs.get(callsign) || null,
+    fp: pubPlan(S.plans.get(a.playerName) || byCs.get(callsign) || null),
   }));
 }
 const isStale = (server) => !S[server].updatedAt || Date.now() - Date.parse(S[server].updatedAt) > C.stale;
 const status = () => ({ upstream: S.wsUp, polling: !S.wsUp, stale: { main: isStale("main"), event: isStale("event") } });
-const air = (server) => ({ aircraft: view(server), updatedAt: S[server].updatedAt });
+
+// ---------- flight plan persistence ----------
+const PLANS_FILE = path.join(C.dataDir, "flightplans.json");
+function loadPlans() {
+  try {
+    const arr = JSON.parse(fs.readFileSync(PLANS_FILE, "utf8"));
+    const now = Date.now();
+    let n = 0;
+    for (const p of arr) {
+      if (p?.robloxName && now - (p.receivedAt || 0) < 6 * 3600000) {
+        S.plans.set(p.robloxName, { ...p, lastSeen: now }); // grace period before the TTL sweep applies
+        n++;
+      }
+    }
+    console.log(`[plans] restored ${n} flight plans`);
+  } catch { /* first run or unreadable: start empty */ }
+}
+function savePlans() {
+  if (!plansDirty) return;
+  plansDirty = false;
+  try {
+    fs.mkdirSync(C.dataDir, { recursive: true });
+    const tmp = PLANS_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify([...S.plans.values()]));
+    fs.renameSync(tmp, PLANS_FILE);
+  } catch (e) { console.log("[plans] save failed:", e.message); }
+}
+setInterval(savePlans, 30000);
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { savePlans(); process.exit(0); });
 
 // drop flight plans whose pilot has been gone for FLIGHTPLAN_TTL_MIN
 setInterval(() => {
@@ -67,9 +140,34 @@ setInterval(() => {
   const online = new Set([...Object.values(S.main.aircraft), ...Object.values(S.event.aircraft)].map((a) => a.playerName));
   for (const [k, p] of S.plans) {
     if (online.has(k)) p.lastSeen = now;
-    else if (now - p.lastSeen > C.fpTtl) S.plans.delete(k);
+    else if (now - p.lastSeen > C.fpTtl) { S.plans.delete(k); plansDirty = true; }
   }
 }, 60000);
+
+// ---------- history buffer (in memory) ----------
+// frame = { t, a: { callsign: [x, y, alt, hdg, groundSpeed, flags] } }, flags: 1 = on ground, 2 = emergency
+const hist = { main: [], event: [] };
+setInterval(() => {
+  const now = Date.now();
+  for (const sv of ["main", "event"]) {
+    const ac = S[sv].aircraft;
+    const keys = Object.keys(ac);
+    if (!keys.length || isStale(sv)) continue;
+    const a = {};
+    for (const k of keys) {
+      const p = ac[k];
+      if (!p?.position) continue;
+      a[k] = [
+        Math.round(p.position.x), Math.round(p.position.y), Math.round(p.altitude || 0),
+        Math.round(p.heading || 0), Math.round(p.groundSpeed ?? p.speed ?? 0),
+        (p.isOnGround === true ? 1 : 0) | (p.isEmergencyOccuring ? 2 : 0),
+      ];
+    }
+    hist[sv].push({ t: now, a });
+    const cutoff = now - C.historyMin * 60000;
+    while (hist[sv].length && hist[sv][0].t < cutoff) hist[sv].shift();
+  }
+}, C.historyEvery);
 
 // ---------- upstream: WebSocket ----------
 const backoff = [5000, 10000, 30000];
@@ -137,42 +235,160 @@ setInterval(async () => {
   } catch (e) { console.log("[poll]", e.message); }
 }, 3000);
 
-// ---------- fan-out: SSE ----------
+// ---------- keep-alive (Render free instances sleep after ~15 min without inbound traffic) ----------
+if (C.keepAlive) {
+  setInterval(() => fetch(C.keepAlive + "/api/health", { signal: AbortSignal.timeout(8000) }).catch(() => {}), 10 * 60000);
+  console.log(`[keepalive] pinging ${C.keepAlive}/api/health every 10 min`);
+}
+
+// ---------- fan-out: SSE with changed-only aircraft updates ----------
 const clients = new Set();
 const send = (c, ev, data) => c.res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
 const emit = (ev, data) => { for (const c of clients) send(c, ev, data); };
+
+// what every client of a server has last been told: callsign -> { j: json, o: object }
+const base = { main: new Map(), event: new Map() };
+function rebuildBase(server) {
+  const m = new Map();
+  for (const a of view(server)) m.set(a.callsign, { j: JSON.stringify(a), o: a });
+  base[server] = m;
+}
+function diff(server) {
+  const cur = new Map();
+  const upsert = [];
+  for (const a of view(server)) {
+    const j = JSON.stringify(a);
+    cur.set(a.callsign, { j, o: a });
+    const p = base[server].get(a.callsign);
+    if (!p || p.j !== j) upsert.push(a);
+  }
+  const remove = [];
+  for (const k of base[server].keys()) if (!cur.has(k)) remove.push(k);
+  base[server] = cur;
+  return { upsert, remove };
+}
 const snapshot = (server) => ({
-  ...air(server),
+  aircraft: [...base[server].values()].map((v) => v.o),
+  updatedAt: S[server].updatedAt,
   controllers: S.controllers,
   atis: [...S.atis.values()],
+  atclog: S.atclog,
   status: status(),
 });
 
 setInterval(() => {
-  const cache = {};
-  for (const sv of ["main", "event"]) if (dirty[sv] && [...clients].some((c) => c.server === sv)) cache[sv] = air(sv);
-  const st = status();
-  for (const c of clients) {
-    if (cache[c.server]) send(c, "aircraft", cache[c.server]);
-    send(c, "status", st);
+  for (const sv of ["main", "event"]) {
+    const subs = [...clients].filter((c) => c.server === sv);
+    if (!subs.length || !dirty[sv]) continue;
+    const { upsert, remove } = diff(sv);
+    if (upsert.length || remove.length) {
+      const payload = { delta: true, upsert, remove, updatedAt: S[sv].updatedAt };
+      for (const c of subs) send(c, "aircraft", payload);
+    }
   }
   dirty.main = dirty.event = false;
+  const st = status();
+  for (const c of clients) send(c, "status", st); // also acts as the SSE keep-alive
 }, C.every);
+
+// ---------- Discord login (optional) ----------
+const sign = (v) => crypto.createHmac("sha256", C.sessionSecret).update(v).digest("base64url");
+const makeSession = (o) => { const b = Buffer.from(JSON.stringify(o)).toString("base64url"); return `${b}.${sign(b)}`; };
+function readCookie(req, name) {
+  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie || "");
+  return m ? m[1] : null;
+}
+function readSession(req) {
+  const raw = readCookie(req, "sid");
+  if (!raw) return null;
+  const [b, sig] = raw.split(".");
+  if (!b || !sig) return null;
+  const exp = sign(b);
+  if (sig.length !== exp.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(exp))) return null;
+  try {
+    const o = JSON.parse(Buffer.from(b, "base64url").toString());
+    return o.exp > Date.now() ? o : null;
+  } catch { return null; }
+}
+const secureFlag = C.discord.redirect.startsWith("https") ? "; Secure" : "";
+const cookie = (name, val, maxAge) => `${name}=${val}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag}`;
+
+async function discordCallback(req, res, url) {
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (!code || !state || state !== readCookie(req, "ostate")) { res.writeHead(400); return res.end("Invalid login state"); }
+  try {
+    const tr = await fetch("https://discord.com/api/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: C.discord.id, client_secret: C.discord.secret, grant_type: "authorization_code",
+        code, redirect_uri: C.discord.redirect,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!tr.ok) throw new Error("token " + tr.status);
+    const { access_token } = await tr.json();
+    const ur = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${access_token}` }, signal: AbortSignal.timeout(8000) });
+    if (!ur.ok) throw new Error("user " + ur.status);
+    const u = await ur.json();
+    let controller = false;
+    try { controller = (await getJSON(`/is-controller/${u.id}`)) === true; } catch (e) { console.log("[auth] is-controller:", e.message); }
+    const sid = makeSession({ id: u.id, name: u.global_name || u.username, controller, exp: Date.now() + 7 * 86400000 });
+    res.writeHead(302, { "Set-Cookie": [cookie("sid", sid, 7 * 86400), cookie("ostate", "", 0)], Location: "/" });
+    res.end();
+  } catch (e) {
+    console.log("[auth] failed:", e.message);
+    res.writeHead(502); res.end("Discord login failed");
+  }
+}
 
 // ---------- HTTP ----------
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json" };
-const json = (res, code, body) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(body)); };
+const json = (res, code, body) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
 
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   const server = url.searchParams.get("server") === "event" ? "event" : "main";
 
   if (url.pathname === "/api/health")
-    return json(res, 200, { ...status(), lastUpdate: { main: S.main.updatedAt, event: S.event.updatedAt }, clients: clients.size, flightPlans: S.plans.size });
-  if (url.pathname === "/api/snapshot") return json(res, 200, snapshot(server));
+    return json(res, 200, {
+      ...status(),
+      lastUpdate: { main: S.main.updatedAt, event: S.event.updatedAt },
+      clients: clients.size, flightPlans: S.plans.size,
+      history: { main: hist.main.length, event: hist.event.length },
+    });
+  if (url.pathname === "/api/snapshot") { if (!base[server].size) rebuildBase(server); return json(res, 200, snapshot(server)); }
+  if (url.pathname === "/api/history") {
+    const minutes = Math.min(+url.searchParams.get("minutes") || 30, C.historyMin);
+    const step = Math.max(1, +url.searchParams.get("step") || 1);
+    const since = Date.now() - minutes * 60000;
+    const frames = hist[server].filter((f) => f.t >= since).filter((_, i) => i % step === 0);
+    return json(res, 200, { interval: C.historyEvery * step, frames });
+  }
+  if (url.pathname === "/api/me") {
+    const s = readSession(req);
+    return json(res, 200, { discord: discordOn, loggedIn: !!s, name: s?.name || null, controller: !!s?.controller });
+  }
+  if (url.pathname === "/auth/discord") {
+    if (!discordOn) { res.writeHead(501); return res.end("Discord login is not configured"); }
+    const state = crypto.randomBytes(16).toString("hex");
+    const q = new URLSearchParams({ client_id: C.discord.id, response_type: "code", redirect_uri: C.discord.redirect, scope: "identify", state });
+    res.writeHead(302, { "Set-Cookie": cookie("ostate", state, 600), Location: `https://discord.com/oauth2/authorize?${q}` });
+    return res.end();
+  }
+  if (url.pathname === "/auth/discord/callback") {
+    if (!discordOn) { res.writeHead(501); return res.end(); }
+    return discordCallback(req, res, url);
+  }
+  if (url.pathname === "/auth/logout") {
+    res.writeHead(302, { "Set-Cookie": cookie("sid", "", 0), Location: "/" });
+    return res.end();
+  }
   if (url.pathname === "/api/stream") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     const c = { res, server };
+    if (![...clients].some((x) => x.server === server)) rebuildBase(server); // first listener: fresh baseline
     clients.add(c);
     send(c, "snapshot", snapshot(server));
     req.on("close", () => clients.delete(c));
@@ -191,5 +407,6 @@ http.createServer((req, res) => {
   });
 }).listen(C.port, () => console.log(`[http] http://localhost:${C.port}`));
 
+loadPlans();
 connect();
 bootstrap();

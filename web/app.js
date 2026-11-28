@@ -1,0 +1,781 @@
+"use strict";
+/* ATC24 Live Map client.
+   Coordinates: stud x/y as in the 24data API (-y is north). Leaflet lat = -y, lng = x. */
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem("atc24." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("atc24." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};
+const STUDS_PER_NM = 3307.14286;
+const GAME_KT_TO_STUDS_S = 0.5442765;
+const realKt = (k) => k * 0.592172785;
+const ll = (p) => [-p.y, p.x];
+const isNum = (v) => typeof v === "number" && isFinite(v);
+const up = (s) => String(s || "").trim().toUpperCase();
+const dNM = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) / STUDS_PER_NM;
+const brg = (a, b) => (Math.atan2(b.x - a.x, -(b.y - a.y)) * 180 / Math.PI + 360) % 360; // north = -y
+const pad3 = (n) => String(Math.round(n) % 360 || 360).padStart(3, "0");
+const gsOf = (a) => a.groundSpeed ?? a.speed ?? 0; // game knots
+const fmtDur = (s) => {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+};
+const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
+const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
+
+// ---------- settings ----------
+const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 60, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null };
+const st = {};
+for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
+const save = (k, v) => { st[k] = v; LS.set(k, v); };
+
+const U = {
+  alt: (ft) => (st.units === "met" ? `${Math.round(ft * 0.3048).toLocaleString("en")} m` : `${Math.round(ft).toLocaleString("en")} ft`),
+  spd: (kt) => (st.units === "met" ? `${Math.round(kt * 1.852)} km/h` : `${Math.round(kt)} kt`),
+  dist: (nm) => (st.units === "met" ? `${(nm * 1.852).toFixed(1)} km` : `${nm.toFixed(1)} NM`),
+};
+
+const STOPS = [[0, [76, 217, 100]], [5000, [190, 230, 60]], [10000, [255, 214, 10]], [20000, [255, 149, 0]], [30000, [255, 59, 150]], [40000, [130, 110, 255]]];
+const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+function altColor(ft) {
+  if (ft <= STOPS[0][0]) return rgb(STOPS[0][1]);
+  for (let i = 1; i < STOPS.length; i++) {
+    if (ft <= STOPS[i][0]) {
+      const [a0, c0] = STOPS[i - 1], [a1, c1] = STOPS[i], t = (ft - a0) / (a1 - a0);
+      return rgb(c0.map((v, j) => Math.round(v + (c1[j] - v) * t)));
+    }
+  }
+  return rgb(STOPS[STOPS.length - 1][1]);
+}
+
+// ---------- airport / waypoint data ----------
+let baseAP = {}, baseWP = {}, cfgBounds = null, AP = {}, WP = {};
+const cal = LS.get("cal", { airports: {}, waypoints: {} });
+const okPt = (v) => v && isNum(v.x) && isNum(v.y);
+function mergeConfig() {
+  AP = {}; WP = {};
+  for (const src of [baseAP, cal.airports]) for (const [k, v] of Object.entries(src)) if (okPt(v)) AP[k.toUpperCase()] = v;
+  for (const src of [baseWP, cal.waypoints]) for (const [k, v] of Object.entries(src)) if (okPt(v)) WP[k.toUpperCase()] = v;
+}
+async function loadConfig() {
+  try { const j = await (await fetch("airports.json", { cache: "no-store" })).json(); baseAP = j.airports || {}; cfgBounds = j.bounds || null; } catch { /* optional file */ }
+  try { const j = await (await fetch("waypoints.json", { cache: "no-store" })).json(); baseWP = j.waypoints || {}; } catch { /* optional file */ }
+  mergeConfig();
+}
+const getBounds = () => st.bounds || cfgBounds || { xMin: -30000, xMax: 30000, yMin: -30000, yMax: 30000 };
+const rwHeading = (id) => { const n = parseInt(id, 10); return isNaN(n) ? 0 : ((n * 10 - 1 + 360) % 360) + 1; };
+const normRw = (r) => (typeof r === "string" ? { id: r.toUpperCase(), heading: rwHeading(r) } : { id: String(r.id).toUpperCase(), heading: isNum(+r.heading) && r.heading !== "" ? +r.heading : rwHeading(r.id) });
+function parseRunways(text) {
+  return text.split(/[,\s]+/).filter(Boolean).map((t) => { const [id, h] = t.split(":"); return { id: id.toUpperCase(), heading: h ? +h : rwHeading(id) }; });
+}
+
+// ---------- state ----------
+let map, server = "main", es = null, mode = null, mpts = [], pending = null, focus = null, replay = null, ACC = {};
+let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
+const A = new Map(), markers = new Map(), trails = new Map();
+let liveLayer, trailLayer, vecLayer, routeLayer, apLayer, wpLayer, measureLayer, replayLayer;
+let lastHeavy = 0, meSeen = false;
+
+// ---------- map ----------
+function buildMap() {
+  const b = getBounds();
+  const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
+  map = L.map("map", { crs: L.CRS.Simple, minZoom: -6, maxZoom: 3, zoomSnap: 0.25, attributionControl: false, preferCanvas: true });
+  L.imageOverlay("assets/map.png", bounds).addTo(map);
+  L.rectangle(bounds, { weight: 1, color: "#4a5a72", fill: false, interactive: false }).addTo(map);
+  map.fitBounds(bounds);
+  map.getContainer().dataset.bounds = JSON.stringify(bounds);
+  wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); routeLayer = L.layerGroup();
+  vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup(); measureLayer = L.layerGroup();
+
+  [wpLayer, apLayer, trailLayer, routeLayer, vecLayer, liveLayer, measureLayer].forEach((g) => g.addTo(map));
+  map.on("click", (e) => mapClick(e.latlng));
+  map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
+  map.on("zoomend", () => $("map").classList.toggle("zl-low", map.getZoom() < -3));
+  $("map").classList.toggle("zl-low", map.getZoom() < -3);
+}
+
+// ---------- aircraft rendering ----------
+function visible(a) {
+  const q = $("q").value.trim().toLowerCase();
+  if (q && !(a.callsign.toLowerCase().includes(q) || String(a.playerName || "").toLowerCase().includes(q))) return false;
+  if ($("fe").checked && !a.isEmergencyOccuring) return false;
+  if ($("fa").checked && a.isOnGround === true) return false;
+  return true;
+}
+function acIcon(a) {
+  const emg = a.isEmergencyOccuring, gnd = a.isOnGround === true;
+  const col = gnd ? "#a3b1c6" : altColor(a.altitude || 0);
+  const cls = "ac" + (emg ? " emg" : "") + (ME && a.callsign === ME.callsign ? " me" : "") + (a.callsign === selected ? " sel" : "");
+  let lbl = "";
+  if (st.labels !== "off") {
+    lbl = `<span class="lb">${esc(a.callsign)}`;
+    if (st.labels === "full") lbl += `<br><i>${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))}${a.aircraftType ? " · " + esc(a.aircraftType) : ""}</i>`;
+    lbl += "</span>";
+  }
+  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="color:${col};transform:rotate(${Number(a.heading) || 0}deg)">▲</div>${lbl}` });
+}
+function rmMarker(cs) { const m = markers.get(cs); if (m) { liveLayer.removeLayer(m); markers.delete(cs); } }
+function drawOne(a) {
+  if (!a.position || !visible(a)) { rmMarker(a.callsign); return; }
+  const cs = a.callsign;
+  let m = markers.get(cs);
+  if (!m) {
+    m = L.marker(ll(a.position), { icon: acIcon(a), zIndexOffset: ME && cs === ME.callsign ? 1000 : 0 }).addTo(liveLayer);
+    m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAircraft(cs); });
+    markers.set(cs, m);
+  } else { m.setLatLng(ll(a.position)); m.setIcon(acIcon(a)); }
+}
+function drawAll() {
+  const seen = new Set();
+  for (const a of A.values()) if (a.position && visible(a)) { drawOne(a); seen.add(a.callsign); }
+  for (const k of [...markers.keys()]) if (!seen.has(k)) rmMarker(k);
+  $("count").textContent = `${markers.size} of ${A.size} aircraft`;
+}
+
+// trails
+function recordTrail(a) {
+  let t = trails.get(a.callsign);
+  if (!t) { t = { pts: [], last: 0, line: null }; trails.set(a.callsign, t); }
+  if (a.isOnGround === true || !a.position) return;
+  const now = Date.now(), p = ll(a.position), lp = t.pts[t.pts.length - 1];
+  if (lp && (now - t.last < 3000 || Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) < 20)) return;
+  t.pts.push(p); t.last = now;
+  if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
+  if (st.trails && t.pts.length > 1) {
+    if (!t.line) t.line = L.polyline(t.pts, { weight: 1.5, opacity: 0.6, color: altColor(a.altitude || 0), interactive: false }).addTo(trailLayer);
+    else { t.line.setLatLngs(t.pts); t.line.setStyle({ color: altColor(a.altitude || 0) }); }
+  }
+}
+function applyTrails() {
+  trailLayer.clearLayers();
+  for (const t of trails.values()) {
+    t.line = null;
+    if (t.pts.length > st.trailLen) t.pts.splice(0, t.pts.length - st.trailLen);
+    if (st.trails && t.pts.length > 1) t.line = L.polyline(t.pts, { weight: 1.5, opacity: 0.6, color: "#4cc2ff", interactive: false }).addTo(trailLayer);
+  }
+}
+function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
+
+// speed vectors: where the aircraft will be in 60 s at its current ground speed and heading
+function drawVectors() {
+  vecLayer.clearLayers();
+  if (st.vec === "off") return;
+  let targets = [];
+  if (st.vec === "all") targets = [...A.values()];
+  else { if (ME) targets.push(ME); const s = A.get(selected); if (s && s !== ME) targets.push(s); }
+  for (const a of targets) {
+    if (!a.position || a.isOnGround === true) continue;
+    const d = gsOf(a) * GAME_KT_TO_STUDS_S * 60, h = (Number(a.heading) || 0) * Math.PI / 180;
+    const end = { x: a.position.x + Math.sin(h) * d, y: a.position.y - Math.cos(h) * d };
+    L.polyline([ll(a.position), ll(end)], { weight: 2, color: "#fff", opacity: 0.85, dashArray: "4 3", interactive: false }).addTo(vecLayer);
+  }
+}
+
+// ---------- airports on the map ----------
+function staffState(icao) {
+  const ps = atcData.filter((p) => p.airport === icao && p.holder);
+  return ps.some((p) => p.position === "TWR") ? "tw" : ps.length ? "gn" : "off";
+}
+function drawAirports() {
+  apLayer.clearLayers();
+  for (const [icao, v] of Object.entries(AP)) {
+    const s = staffState(icao);
+    if ($("onlyAtc").checked && s === "off") continue;
+    const m = L.marker(ll(v), { zIndexOffset: -500, icon: L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7], html: `<div class="apm ${s}"><i></i><span>${esc(icao)}</span></div>` }) }).addTo(apLayer);
+    m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAirport(icao, false); });
+  }
+}
+function drawWaypoints() {
+  wpLayer.clearLayers();
+  for (const [n, v] of Object.entries(WP))
+    L.marker(ll(v), { interactive: false, icon: L.divIcon({ className: "", iconSize: [8, 8], iconAnchor: [4, 4], html: `<div class="wp"></div><span class="wpl">${esc(n)}</span>` }) }).addTo(wpLayer);
+}
+
+// ---------- routes and overlays ----------
+function routePoints(fp) {
+  const pts = [], dep = AP[up(fp.departing)], arr = AP[up(fp.arriving)];
+  if (dep) pts.push(dep);
+  const r = String(fp.route || "");
+  if (r && r !== "N/A") for (const tok of r.toUpperCase().split(/[\s,>\-]+/)) { const w = WP[tok] || AP[tok]; if (tok && tok !== "DCT" && w) pts.push(w); }
+  if (arr) pts.push(arr);
+  return pts;
+}
+function drawOverlays() {
+  routeLayer.clearLayers();
+  const subj = [ME, A.get(selected)].filter((x, i, arr) => x && arr.indexOf(x) === i);
+  for (const a of subj) {
+    const col = a === ME ? "#4cc2ff" : "#b388ff";
+    if (a.fp) {
+      const pts = routePoints(a.fp);
+      if (pts.length > 1) L.polyline(pts.map(ll), { color: col, weight: 2, opacity: 0.55, interactive: false }).addTo(routeLayer);
+      const dest = AP[up(a.fp.arriving)];
+      if (dest && a.position) L.polyline([ll(a.position), ll(dest)], { color: col, weight: 1.5, dashArray: "6 6", opacity: 0.95, interactive: false }).addTo(routeLayer);
+    }
+  }
+  if (selectedAp && ME?.position && AP[selectedAp]) L.polyline([ll(ME.position), ll(AP[selectedAp])], { color: "#ffb020", weight: 1.5, dashArray: "2 6", interactive: false }).addTo(routeLayer);
+}
+
+// ---------- ETA ----------
+function etaTo(a, pt) {
+  if (!a?.position || !pt) return null;
+  const d = dNM(a.position, pt), gs = realKt(gsOf(a));
+  return { d, brg: brg(a.position, pt), ete: a.isOnGround !== true && gs >= 15 ? (d / gs) * 3600 : null };
+}
+const destOf = (a) => (a?.fp ? AP[up(a.fp.arriving)] : null);
+
+// ---------- my aircraft ----------
+function findMe() {
+  const n = st.me.trim().toLowerCase();
+  if (!n) return null;
+  for (const a of A.values()) if (String(a.playerName || "").toLowerCase() === n) return a;
+  return null;
+}
+function myQueue() {
+  const n = st.me.trim().toLowerCase();
+  if (!n) return [];
+  const out = [];
+  for (const p of atcData) { const i = (p.queue || []).findIndex((q) => String(q).toLowerCase() === n); if (i >= 0) out.push({ airport: p.airport, position: p.position, pos: i + 1, len: p.queue.length }); }
+  return out;
+}
+let proxNow = [], lastQueue = null;
+const proxSeen = new Map();
+function proximityCheck() {
+  proxNow = [];
+  if (!ME?.position || ME.isOnGround === true) return;
+  const now = Date.now();
+  for (const b of A.values()) {
+    if (b.callsign === ME.callsign || !b.position || b.isOnGround === true) continue;
+    const d = dNM(ME.position, b.position), dv = Math.abs((b.altitude || 0) - (ME.altitude || 0));
+    if (d > st.proxNm || dv > st.proxFt) continue;
+    proxNow.push({ cs: b.callsign, d, dv });
+    const last = proxSeen.get(b.callsign) || 0;
+    proxSeen.set(b.callsign, now);
+    if (now - last > 10000) { toast(`⚠ <b>${esc(b.callsign)}</b> is ${U.dist(d)} away, ${U.alt(dv)} ${b.altitude > ME.altitude ? "above" : "below"} you`, "bad"); notify("Traffic alert", `${b.callsign} ${U.dist(d)} away`); }
+  }
+}
+function queueCheck() {
+  const q = myQueue(), key = q.map((x) => `${x.airport}${x.position}${x.pos}`).join();
+  if (key !== lastQueue) {
+    if (q.length && lastQueue !== null) toast(q.map((x) => `You are <b>#${x.pos}</b> in the ${esc(x.position)} queue at ${esc(x.airport)}`).join("<br>"));
+    lastQueue = key;
+  }
+}
+function meHtml() {
+  const a = ME, fp = a.fp, items = [];
+  items.push(`Alt <b>${U.alt(a.altitude || 0)}</b>`, `GS <b>${U.spd(realKt(gsOf(a)))}</b>`, `HDG <b>${pad3(a.heading)}°</b>`);
+  if (a.isOnGround === true) items.push("<b>on ground</b>");
+  if (fp) {
+    const dest = destOf(a), e = etaTo(a, dest);
+    if (e) items.push(`<b>${esc(up(fp.arriving))}</b> ${U.dist(e.d)} @ ${pad3(e.brg)}°` + (e.ete != null ? ` · ETE <b>${fmtDur(e.ete)}</b> · ETA <b>${fmtZ(Date.now() + e.ete * 1000)}</b>` : ""));
+    else items.push(`${esc(up(fp.departing))} → ${esc(up(fp.arriving))} <span class="mute">(arrival not placed yet)</span>`);
+  } else items.push('<span class="mute">no flight plan</span>');
+  for (const q of myQueue()) items.push(`Queue <b>#${q.pos}</b> ${esc(q.position)} ${esc(q.airport)}`);
+  for (const ap of fp ? [up(fp.departing), up(fp.arriving)] : []) { const t = atisData.find((x) => x.airport === ap); if (t) items.push(`ATIS ${esc(ap)} <b>${esc(t.letter)}</b>`); }
+  for (const p of proxNow) items.push(`<span class="bad">⚠ ${esc(p.cs)} ${U.dist(p.d)} · ${U.alt(p.dv)}</span>`);
+  return `<div class="big">${esc(a.callsign)} <span class="mute" style="font-weight:400">${esc(a.aircraftType || "")}</span></div><div class="items">${items.map((i) => `<span>${i}</span>`).join("")}</div>`;
+}
+function updateMeUI() {
+  const bar = $("ibar");
+  if (!st.me) { bar.hidden = true; $("meCard").className = "mute"; $("meCard").textContent = "Enter your username to pin your flight."; renderFp(); return; }
+  if (!ME) {
+    const h = `<span class="mute">Waiting for <b>${esc(st.me)}</b> on the ${server} server…</span>`;
+    bar.hidden = false; bar.innerHTML = h; $("meCard").className = "card"; $("meCard").innerHTML = h; renderFp(); return;
+  }
+  const h = meHtml();
+  bar.hidden = false; bar.innerHTML = h; $("meCard").className = "card"; $("meCard").innerHTML = h;
+  renderFp();
+}
+function renderFp() {
+  const el = $("fpCard"), fp = ME?.fp;
+  if (!fp) { el.className = "mute"; el.textContent = ME ? "No flight plan received yet." : "—"; renderFuel(); return; }
+  const dep = AP[up(fp.departing)], dest = destOf(ME), e = etaTo(ME, dest);
+  el.className = "card";
+  el.innerHTML = `<b>${esc(up(fp.departing))}</b> → <b>${esc(up(fp.arriving))}</b> · ${esc(fp.flightrules)} · FL${esc(fp.flightlevel)}<br>
+    <span class="mute">${esc(fp.aircraft)} · ${esc(fp.callsign)}</span><br>
+    <span class="mute">Route:</span> ${esc(fp.route)}
+    ${e ? `<hr>Direct ${U.dist(e.d)} · bearing ${pad3(e.brg)}°${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}` : ""}
+    ${!dep || !dest ? `<div class="mute small">Place ${!dep ? esc(up(fp.departing)) : ""}${!dep && !dest ? " and " : ""}${!dest ? esc(up(fp.arriving)) : ""} in Tools → Place airports to enable distance and ETA.</div>` : ""}`;
+  renderFuel();
+}
+function renderFuel() {
+  const el = $("fuelCard"), fp = ME?.fp;
+  if (!fp) { el.className = "mute"; el.textContent = "Needs your aircraft and a flight plan."; return; }
+  const dest = destOf(ME), dep = AP[up(fp.departing)];
+  let nm = null, sec = null, basis = "";
+  const e = etaTo(ME, dest);
+  if (e?.ete != null) { nm = e.d; sec = e.ete; basis = "live, from your position and ground speed"; }
+  else if (dep && dest && st.cruise > 0) { nm = dNM(dep, dest); sec = (nm / st.cruise) * 3600; basis = `planned, direct at ${U.spd(st.cruise)}`; }
+  if (sec == null) { el.className = "mute"; el.textContent = "Place the departure and arrival airports to calculate."; return; }
+  el.className = "card";
+  let h = `${U.dist(nm)} · time ${fmtDur(sec)} <span class="mute">(${basis})</span>`;
+  if (st.burn > 0) {
+    const trip = (st.burn * sec) / 3600, res = (st.burn * st.reserve) / 60;
+    h += `<br>Trip fuel <b>${Math.round(trip).toLocaleString("en")}</b> + ${st.reserve} min reserve ${Math.round(res).toLocaleString("en")} = <b>${Math.round(trip + res).toLocaleString("en")}</b> <span class="mute">(your burn-rate unit)</span>`;
+  } else h += '<br><span class="mute">Set a burn rate in Tools to get fuel.</span>';
+  el.innerHTML = h;
+}
+function renderNearest() {
+  const ref = ME || A.get(selected), el = $("nearest");
+  if (!ref?.position) { el.className = "mute"; el.textContent = "Needs your aircraft (or a selected one)."; return; }
+  const list = Object.entries(AP).map(([icao, p]) => ({ icao, ...etaTo(ref, p) })).sort((x, y) => x.d - y.d).slice(0, 5);
+  if (!list.length) { el.className = "mute"; el.textContent = "No airports placed yet. See Tools → Place airports."; return; }
+  el.className = "";
+  el.innerHTML = `<table><tr><th>Airport</th><th>Brg</th><th>Dist</th><th>ETE</th></tr>${list.map((x) => `<tr><td><a class="lnk" data-ap="${esc(x.icao)}">${esc(x.icao)}</a></td><td>${pad3(x.brg)}°</td><td>${U.dist(x.d)}</td><td>${x.ete != null ? fmtDur(x.ete) : "—"}</td></tr>`).join("")}</table>`;
+}
+
+// ---------- selection and detail ----------
+function selectAircraft(cs, pan) {
+  const prev = selected;
+  selected = cs; focus = "cs";
+  const pa = A.get(prev); if (pa) drawOne(pa);
+  const a = A.get(cs);
+  if (a) { drawOne(a); if (pan && a.position) map.panTo(ll(a.position)); }
+  showTab("traffic"); renderDetail(); drawOverlays(); drawVectors(); updateHash();
+}
+function deselect() { const p = A.get(selected); selected = null; if (p) drawOne(p); renderDetail(); drawOverlays(); drawVectors(); updateHash(); }
+function renderDetail() {
+  const a = A.get(selected), el = $("detail");
+  if (!a) { el.className = "mute"; el.textContent = selected ? `${selected} is no longer online.` : "Click an aircraft."; return; }
+  const fp = a.fp, e = etaTo(a, destOf(a));
+  el.className = "card";
+  el.innerHTML = `<b>${esc(a.callsign)}</b> ${a.isEmergencyOccuring ? '<span class="bad">EMERGENCY</span>' : ""} <a class="lnk small" data-act="clear">clear</a><br>
+    ${esc(a.playerName)} · ${esc(a.aircraftType)}<br>
+    Alt ${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))} GS<br>
+    Hdg ${pad3(a.heading)}° · Wind ${esc(a.wind)}${a.isOnGround === true ? " · on ground" : ""}
+    <hr>
+    ${fp ? `${esc(up(fp.departing))} → ${esc(up(fp.arriving))} · ${esc(fp.flightrules)} · FL${esc(fp.flightlevel)}<br><span class="mute">Route: ${esc(fp.route)}</span>${e ? `<br>${U.dist(e.d)} to go${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}` : ""}` : '<span class="mute">No flight plan received</span>'}`;
+}
+let emgSeen = new Set(), emgInit = false;
+function renderEmg() {
+  const list = [...A.values()].filter((a) => a.isEmergencyOccuring);
+  for (const a of list) { if (emgInit && !emgSeen.has(a.callsign)) { toast(`🚨 Emergency: <a class="lnk" data-cs="${esc(a.callsign)}">${esc(a.callsign)}</a> (${esc(a.aircraftType)})`, "bad", 15000); notify("Emergency", a.callsign); } emgSeen.add(a.callsign); }
+  for (const k of [...emgSeen]) if (!list.some((a) => a.callsign === k)) emgSeen.delete(k);
+  const el = $("emgFeed");
+  if (!list.length) { el.className = "mute"; el.textContent = "None"; return; }
+  el.className = "";
+  el.innerHTML = list.map((a) => `<div class="card"><a class="lnk" data-cs="${esc(a.callsign)}"><b>${esc(a.callsign)}</b></a> ${esc(a.aircraftType)}<br><span class="mute">${esc(a.playerName)} · ${U.alt(a.altitude || 0)}${a.fp ? ` · ${esc(up(a.fp.departing))}→${esc(up(a.fp.arriving))}` : ""}</span></div>`).join("");
+}
+function renderBusiest() {
+  const el = $("busiest");
+  const rows = Object.entries(AP).map(([icao, p]) => {
+    let t = 0, g = 0;
+    for (const a of A.values()) if (a.position && dNM(a.position, p) <= st.radius) { t++; if (a.isOnGround === true) g++; }
+    return { icao, t, g };
+  }).filter((r) => r.t > 0).sort((x, y) => y.t - x.t).slice(0, 8);
+  if (!Object.keys(AP).length) { el.className = "mute"; el.textContent = "Place airports to enable traffic counts."; return; }
+  if (!rows.length) { el.className = "mute"; el.textContent = `No traffic within ${U.dist(st.radius)} of any airport.`; return; }
+  el.className = "";
+  el.innerHTML = `<table><tr><th>Airport</th><th>Total</th><th>Ground</th><th>Air</th></tr>${rows.map((r) => `<tr><td><a class="lnk" data-ap="${r.icao}">${r.icao}</a></td><td>${r.t}</td><td>${r.g}</td><td>${r.t - r.g}</td></tr>`).join("")}</table><div class="mute small">Within ${U.dist(st.radius)} of the airport.</div>`;
+}
+
+// ---------- airport card ----------
+function selectAirport(icao, pan) {
+  selectedAp = up(icao); focus = "ap";
+  showTab("airports"); renderApCard(); drawOverlays();
+  if (pan && AP[selectedAp]) map.panTo(ll(AP[selectedAp]));
+  updateHash();
+}
+function parseAtisWind(atis) {
+  if (!atis) return null;
+  const t = (atis.lines || [atis.content || ""]).join(" ");
+  const m = /WIND[:\s]*(\d{3})\s*(?:\/|@|AT|DEG|°)?\s*(\d{1,3})/i.exec(t) || /\b(\d{3})\/(\d{1,3})\s*KT/i.exec(t);
+  return m ? { dir: +m[1], spd: +m[2] } : null;
+}
+function windInfo(icao, atis) {
+  const w = parseAtisWind(atis);
+  if (w) return { ...w, src: "ATIS" };
+  const ap = AP[icao];
+  if (!ap) return null;
+  let best = null;
+  for (const a of A.values()) {
+    if (!a.wind || !a.position) continue;
+    const d = dNM(a.position, ap);
+    if (d > 25) continue;
+    const score = d + (a.altitude || 0) / 2000;
+    if (!best || score < best.score) best = { a, d, score };
+  }
+  if (!best) return null;
+  const m = /(\d+)\s*\/\s*(\d+)/.exec(best.a.wind);
+  return m ? { dir: +m[1], spd: +m[2], src: `estimate from ${best.a.callsign}, ${U.dist(best.d)} away (not official)` } : null;
+}
+function renderApCard() {
+  const el = $("apCard"), icao = selectedAp;
+  if (!icao) { el.className = "mute"; el.textContent = "Click an airport on the map or in the ATC tab."; return; }
+  const ap = AP[icao], atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao);
+  const order = { GND: 0, TWR: 1, CTR: 2 };
+  let h = `<div class="row"><b style="font-size:16px">${esc(icao)}</b><span class="mute">${ap ? "" : "not placed on the map"}</span></div>`;
+  if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }
+  h += "<hr>" + (ctl.length ? ctl.sort((x, y) => order[x.position] - order[y.position]).map((p) => {
+    const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
+    return `<div class="row"><span>${esc(p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map(esc).join(", ")}</div>` : "");
+  }).join("") : '<span class="mute">No ATC positions listed</span>');
+  h += "<hr>" + (atis ? `<details open><summary><b>ATIS ${esc(atis.letter)}</b></summary><pre>${esc((atis.lines || []).join("\n"))}</pre></details>` : '<span class="mute">No ATIS</span>');
+  const w = windInfo(icao, atis);
+  if (w && ap) {
+    const rws = (ap.runways || []).map(normRw);
+    h += `<hr>Wind <b>${pad3(w.dir)}/${w.spd}</b> <span class="mute small">(${esc(w.src)})</span>`;
+    if (rws.length) {
+      const rows = rws.map((r) => { const diff = (((w.dir - r.heading + 540) % 360) - 180) * Math.PI / 180; return { ...r, head: Math.round(w.spd * Math.cos(diff)), cross: Math.round(w.spd * Math.sin(diff)) }; });
+      const best = Math.max(...rows.map((r) => r.head));
+      h += `<table><tr><th>RWY</th><th>Head/tail</th><th>Cross</th></tr>${rows.map((r) => `<tr><td>${esc(r.id)}${r.head === best ? " ★" : ""}</td><td>${r.head >= 0 ? r.head + " head" : -r.head + " tail"}</td><td>${Math.abs(r.cross)} ${r.cross >= 0 ? "from right" : "from left"}</td></tr>`).join("")}</table>`;
+    } else h += '<div class="mute small">Add runways in the placement tool for headwind/crosswind.</div>';
+  } else if (!w) h += '<hr><span class="mute">No wind information available.</span>';
+
+  const all = [...A.values()];
+  const inbound = all.filter((a) => a.isOnGround !== true && up(a.fp?.arriving) === icao).map((a) => ({ a, e: etaTo(a, ap) })).sort((x, y) => (x.e?.d ?? 1e9) - (y.e?.d ?? 1e9));
+  const ground = all.filter((a) => a.isOnGround === true && (ap ? a.position && dNM(a.position, ap) <= 2 : up(a.fp?.departing) === icao));
+  const link = (a) => `<a class="lnk" data-cs="${esc(a.callsign)}">${esc(a.callsign)}</a>`;
+  h += `<hr><b>Inbound (${inbound.length})</b>` + (inbound.length ? `<table>${inbound.map(({ a, e }) => `<tr><td>${link(a)}</td><td>${e ? U.dist(e.d) : ""}</td><td>${e?.ete != null ? fmtDur(e.ete) : ""}</td></tr>`).join("")}</table>` : ' <span class="mute">none</span>');
+  h += `<br><b>On the ground (${ground.length})</b> ` + (ground.length ? ground.map(link).join(", ") : '<span class="mute">none</span>');
+  if (ACC.controller) {
+    const rows = [...inbound.map((x) => x.a), ...ground].filter((a) => a.fp);
+    h += `<hr><b>Controller board <span class="badge-ctl">Controller</span></b>` + (rows.length ? `<table><tr><th>Call</th><th>Type</th><th>Rules</th><th>FL</th><th>Route</th></tr>${rows.map((a) => `<tr><td>${link(a)}</td><td>${esc(a.aircraftType)}</td><td>${esc(a.fp.flightrules)}</td><td>${esc(a.fp.flightlevel)}</td><td>${esc(up(a.fp.departing))}→${esc(up(a.fp.arriving))}</td></tr>`).join("")}</table>` : ' <span class="mute">no flight plans</span>');
+  }
+  el.className = "card"; el.innerHTML = h;
+}
+
+// ---------- ATC / ATIS panes ----------
+function renderAtc() {
+  if (!atcData.length) { $("atc").innerHTML = '<span class="mute">No data</span>'; return; }
+  const order = { GND: 0, TWR: 1, CTR: 2 }, by = {};
+  for (const p of atcData) (by[p.airport] ||= []).push(p);
+  $("atc").innerHTML = Object.keys(by).sort().map((ap) => `<div class="card"><a class="lnk" data-ap="${esc(ap)}"><b>${esc(ap)}</b></a>` + by[ap].sort((x, y) => order[x.position] - order[y.position]).map((p) => {
+    const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
+    return `<div class="row"><span>${esc(p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
+  }).join("") + "</div>").join("");
+}
+function renderAtcLog() {
+  const el = $("atclog");
+  if (!atclog.length) { el.className = "mute"; el.textContent = "None yet"; return; }
+  el.className = "";
+  el.innerHTML = [...atclog].reverse().slice(0, 15).map((l) => {
+    const what = l.holder && !l.prev ? `${esc(l.holder)} took over` : !l.holder && l.prev ? `${esc(l.prev)} left` : `${esc(l.prev)} → ${esc(l.holder)}`;
+    return `<div class="small"><span class="mute">${fmtZ(l.t)}</span> ${esc(l.airport)} ${esc(l.position)}: ${what}</div>`;
+  }).join("");
+}
+function renderAtis() {
+  if (!atisData.length) { $("atis").innerHTML = '<span class="mute">No data</span>'; return; }
+  $("atis").innerHTML = [...atisData].sort((a, b) => a.airport.localeCompare(b.airport)).map((a) => `<details class="card"><summary><a class="lnk" data-ap="${esc(a.airport)}"><b>${esc(a.airport)}</b></a> · ${esc(a.letter)}</summary><pre>${esc((a.lines || []).join("\n"))}</pre>${a.editor ? `<div class="mute small">edited by ${esc(a.editor)}</div>` : ""}</details>`).join("");
+}
+const letters = new Map();
+let atisInit = false;
+function watched() {
+  const s = new Set(st.watch.split(/[\s,]+/).filter(Boolean).map(up));
+  if (ME?.fp) { s.add(up(ME.fp.departing)); s.add(up(ME.fp.arriving)); }
+  return s;
+}
+function atisCheck(list) {
+  const w = watched();
+  for (const a of list) {
+    const prev = letters.get(a.airport);
+    letters.set(a.airport, a.letter);
+    if (atisInit && prev !== undefined && prev !== a.letter && w.has(a.airport)) {
+      toast(`ATIS <b>${esc(a.airport)}</b> is now <b>${esc(a.letter)}</b> (was ${esc(prev)})`, "warn", 15000);
+      notify(`ATIS ${a.airport}`, `Information ${a.letter} is current`);
+    }
+  }
+  atisInit = true;
+}
+function setBadge(s) {
+  const b = $("badge");
+  if (!s) return;
+  if (!s.upstream) { b.textContent = s.stale[server] ? "offline" : "polling"; b.className = "badge " + (s.stale[server] ? "off" : "stale"); }
+  else if (s.stale[server]) { b.textContent = "stale data"; b.className = "badge stale"; }
+  else { b.textContent = "live"; b.className = "badge live"; }
+}
+
+// ---------- toasts / notifications ----------
+function toast(html, cls = "", ms = 9000) {
+  const box = $("toasts"), d = document.createElement("div");
+  d.className = "toast " + cls; d.innerHTML = html; d.onclick = () => d.remove();
+  box.appendChild(d);
+  while (box.children.length > 5) box.firstChild.remove();
+  setTimeout(() => d.remove(), ms);
+}
+function notify(title, body) {
+  try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification(title, { body }); } catch { /* unsupported */ }
+}
+
+// ---------- update cycle ----------
+function afterUpdate(forceHeavy) {
+  ME = findMe();
+  $("count").textContent = `${markers.size} of ${A.size} aircraft`;
+  if (ME && !meSeen) { meSeen = true; if (st.follow && ME.position) map.setView(ll(ME.position), Math.max(map.getZoom(), -1)); }
+  if (!ME) meSeen = false;
+  proximityCheck(); queueCheck();
+  renderDetail(); renderEmg(); drawVectors(); drawOverlays(); updateMeUI();
+  const now = Date.now();
+  if (forceHeavy || now - lastHeavy > 3000) { lastHeavy = now; renderBusiest(); renderNearest(); if (selectedAp) renderApCard(); }
+  if (ME?.position && st.follow && !replay) map.panTo(ll(ME.position), { animate: true, duration: 0.8, easeLinearity: 1 });
+  resolvePending();
+}
+function applyDelta(d) {
+  for (const a of d.upsert || []) {
+    const wasMe = ME && a.callsign === ME.callsign;
+    A.set(a.callsign, a); recordTrail(a);
+    if (visible(a)) drawOne(a); else rmMarker(a.callsign);
+    if (wasMe) ME = a;
+  }
+  for (const cs of d.remove || []) { A.delete(cs); rmMarker(cs); dropTrail(cs); }
+  afterUpdate(false);
+}
+function connect() {
+  if (es) es.close();
+  es = new EventSource(`/api/stream?server=${server}`);
+  es.addEventListener("snapshot", (e) => {
+    const d = JSON.parse(e.data);
+    A.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear();
+    if (selected && !d.aircraft.some((a) => a.callsign === selected)) selected = null;
+    for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); }
+    atcData = d.controllers || []; atisData = d.atis || []; atclog = d.atclog || [];
+    atisCheck(atisData); ME = findMe();
+    drawAll(); drawAirports(); renderAtc(); renderAtis(); renderAtcLog(); setBadge(d.status);
+    afterUpdate(true);
+    emgInit = true;
+  });
+  es.addEventListener("aircraft", (e) => applyDelta(JSON.parse(e.data)));
+  es.addEventListener("controllers", (e) => { atcData = JSON.parse(e.data); renderAtc(); drawAirports(); queueCheck(); updateMeUI(); if (selectedAp) renderApCard(); });
+  es.addEventListener("atclog", (e) => { atclog = JSON.parse(e.data); renderAtcLog(); });
+  es.addEventListener("atis", (e) => { atisData = JSON.parse(e.data); atisCheck(atisData); renderAtis(); updateMeUI(); if (selectedAp) renderApCard(); });
+  es.addEventListener("status", (e) => setBadge(JSON.parse(e.data)));
+  es.onerror = () => { $("badge").textContent = "reconnecting"; $("badge").className = "badge off"; };
+}
+
+// ---------- map modes: measure / place ----------
+function setMode(m) {
+  mode = mode === m ? null : m;
+  $("btnMeasure").classList.toggle("on", mode === "measure");
+  $("btnCal").classList.toggle("on", mode === "place");
+  $("map").classList.toggle("measuring", mode === "measure");
+  $("map").classList.toggle("placing", mode === "place");
+  $("calPanel").hidden = mode !== "place" && $("calPanel").dataset.open !== "1";
+  if (mode !== "measure") { mpts = []; measureLayer.clearLayers(); $("measureOut").textContent = ""; }
+  if (mode === "place") { $("calPanel").hidden = false; $("calPanel").dataset.open = "1"; refreshCal(); }
+}
+function mapClick(latlng) {
+  const p = { x: latlng.lng, y: -latlng.lat };
+  if (mode === "measure") {
+    if (mpts.length >= 2) mpts = [];
+    mpts.push(p); measureLayer.clearLayers();
+    mpts.forEach((q) => L.circleMarker(ll(q), { radius: 4, color: "#ffb020", fillOpacity: 1, interactive: false }).addTo(measureLayer));
+    if (mpts.length === 2) {
+      const [a, b] = mpts, d = dNM(a, b), br = brg(a, b);
+      L.polyline([ll(a), ll(b)], { color: "#ffb020", weight: 2, interactive: false }).addTo(measureLayer)
+        .bindTooltip(`${U.dist(d)} · ${pad3(br)}°`, { permanent: true, className: "mtip" });
+      const gs = ME ? realKt(gsOf(ME)) : 0;
+      $("measureOut").textContent = `${U.dist(d)} · ${pad3(br)}° (back ${pad3(br + 180)}°)` + (gs >= 15 ? ` · ${fmtDur((d / gs) * 3600)} at current GS` : "");
+    } else $("measureOut").textContent = "Click a second point";
+  } else if (mode === "place") placeEntity(p);
+}
+function placeEntity(p) {
+  const type = $("calType").value, name = up($("calName").value);
+  if (!name) { $("calStatus").textContent = "Enter a name first."; return; }
+  const pt = { x: Math.round(p.x), y: Math.round(p.y) };
+  if (type === "airport") {
+    const rw = parseRunways($("calRw").value);
+    cal.airports[name] = { ...pt, runways: rw.length ? rw : (AP[name]?.runways || []) };
+  } else cal.waypoints[name] = pt;
+  LS.set("cal", cal); mergeConfig(); drawAirports(); drawWaypoints();
+  $("calStatus").textContent = `Saved ${name} at x ${pt.x}, y ${pt.y}.`;
+  refreshCal(); renderNearest(); renderBusiest(); if (selectedAp) renderApCard();
+}
+function refreshCal() {
+  const known = new Set([...Object.keys(baseAP), ...atisData.map((a) => a.airport), ...atcData.map((p) => p.airport)]);
+  for (const a of A.values()) { if (a.fp) { known.add(up(a.fp.departing)); known.add(up(a.fp.arriving)); } }
+  known.delete(""); 
+  const missing = [...known].filter((k) => k && !AP[k]).sort();
+  $("calList").innerHTML = [...known].sort().map((k) => `<option value="${esc(k)}">`).join("");
+  $("calMissing").innerHTML = missing.length ? `<b>Not placed yet (${missing.length}):</b> ` + missing.map((k) => `<a class="lnk" data-fill="${esc(k)}">${esc(k)}</a>`).join(" · ") : '<span class="ok">Every known airport is placed.</span>';
+}
+function download(name, obj) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+}
+
+// ---------- replay ----------
+async function loadReplay() {
+  $("rpInfo").textContent = "Loading…";
+  try {
+    const j = await (await fetch(`/api/history?server=${server}&minutes=${$("rpMinutes").value}`)).json();
+    if (!j.frames.length) { $("rpInfo").textContent = "No history yet. The buffer fills while the server is running."; return; }
+    exitReplay(true);
+    replay = { frames: j.frames, i: j.frames.length - 1, timer: null, interval: j.interval };
+    [liveLayer, trailLayer, vecLayer].forEach((g) => map.removeLayer(g)); replayLayer.addTo(map);
+    $("rpSlider").max = j.frames.length - 1; $("rpSlider").value = replay.i;
+    $("replaybar").hidden = false; $("rpPlay").textContent = "▶";
+    $("rpInfo").textContent = `${j.frames.length} frames loaded.`;
+    drawFrame();
+  } catch (e) { $("rpInfo").textContent = "Could not load history."; }
+}
+function drawFrame() {
+  if (!replay) return;
+  const f = replay.frames[replay.i];
+  replayLayer.clearLayers();
+  for (const [cs, v] of Object.entries(f.a)) {
+    const live = A.get(cs);
+    const fake = { callsign: cs, position: { x: v[0], y: v[1] }, altitude: v[2], heading: v[3], groundSpeed: v[4], isOnGround: !!(v[5] & 1), isEmergencyOccuring: !!(v[5] & 2), aircraftType: live?.aircraftType || "" };
+    L.marker(ll(fake.position), { icon: acIcon(fake), interactive: false }).addTo(replayLayer);
+  }
+  $("rpSlider").value = replay.i;
+  $("rpTime").textContent = `${fmtZs(f.t)} · ${fmtDur((Date.now() - f.t) / 1000)} ago`;
+}
+function toggleReplayPlay() {
+  if (!replay) return;
+  if (replay.timer) { clearInterval(replay.timer); replay.timer = null; $("rpPlay").textContent = "▶"; return; }
+  if (replay.i >= replay.frames.length - 1) replay.i = 0;
+  $("rpPlay").textContent = "⏸";
+  replay.timer = setInterval(() => {
+    if (replay.i >= replay.frames.length - 1) { toggleReplayPlay(); return; }
+    replay.i++; drawFrame();
+  }, Math.max(60, replay.interval / +$("rpSpeed").value));
+}
+function exitReplay(silent) {
+  if (!replay) return;
+  clearInterval(replay.timer); replay = null;
+  map.removeLayer(replayLayer); replayLayer.clearLayers();
+  [trailLayer, vecLayer, liveLayer].forEach((g) => g.addTo(map));
+  $("replaybar").hidden = true;
+  if (!silent) { drawAll(); $("rpInfo").textContent = ""; }
+}
+
+// ---------- share links ----------
+function updateHash() {
+  const p = [];
+  if (focus === "ap" && selectedAp) p.push("ap=" + selectedAp);
+  else if (selected) p.push("cs=" + encodeURIComponent(selected));
+  if (server === "event") p.push("srv=event");
+  history.replaceState(null, "", p.length ? "#" + p.join("&") : location.pathname + location.search);
+}
+function parseHash() {
+  const o = {};
+  for (const kv of location.hash.slice(1).split("&")) { const [k, v] = kv.split("="); if (k) o[k] = decodeURIComponent(v || ""); }
+  return o;
+}
+function resolvePending() {
+  if (!pending) return;
+  if (pending.cs && A.has(pending.cs)) { selectAircraft(pending.cs, true); pending = null; }
+  else if (pending.ap) { selectAirport(pending.ap, true); pending = null; }
+  else if (Date.now() - pending.t > 20000) pending = null;
+}
+function applyHash(initial) {
+  const h = parseHash();
+  const sv = h.srv === "event" ? "event" : "main";
+  if (sv !== server) { server = sv; $("srv").value = sv; if (!initial) connect(); }
+  pending = h.cs ? { cs: h.cs, t: Date.now() } : h.ap ? { ap: up(h.ap), t: Date.now() } : null;
+}
+
+// ---------- UI wiring ----------
+function showTab(name) {
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll("section[data-pane]").forEach((s) => { s.hidden = s.dataset.pane !== name; });
+}
+function syncFollowUI() { $("followChk").checked = st.follow; $("btnFollow").classList.toggle("on", st.follow); }
+function bind(id, key, kind, after) {
+  const el = $(id);
+  if (kind === "chk") el.checked = !!st[key]; else el.value = st[key];
+  el.addEventListener("change", () => {
+    save(key, kind === "chk" ? el.checked : kind === "num" ? (+el.value || 0) : el.value);
+    if (after) after();
+  });
+}
+function renderAccount() {
+  const el = $("account");
+  if (!ACC.discord) { el.textContent = "Discord login is not configured on this server."; return; }
+  if (!ACC.loggedIn) { el.innerHTML = '<a class="lnk" href="/auth/discord">Log in with Discord</a> <span class="mute">to verify controller status</span>'; return; }
+  el.innerHTML = `${esc(ACC.name)} ${ACC.controller ? '<span class="badge-ctl">Controller</span>' : '<span class="mute">(not a controller)</span>'} · <a class="lnk" href="/auth/logout">Log out</a>`;
+}
+async function loadAccount() {
+  try { ACC = await (await fetch("/api/me")).json(); } catch { ACC = {}; }
+  renderAccount(); if (selectedAp) renderApCard();
+}
+function bindUI() {
+  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  $("srv").onchange = (e) => { server = e.target.value; selected = null; updateHash(); connect(); };
+  ["q", "fe", "fa"].forEach((id) => $(id).addEventListener("input", drawAll));
+  $("onlyAtc").addEventListener("change", drawAirports);
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-cs],[data-ap],[data-fill],[data-act]");
+    if (!t) return;
+    if (t.dataset.cs) selectAircraft(t.dataset.cs, true);
+    else if (t.dataset.ap) selectAirport(t.dataset.ap, true);
+    else if (t.dataset.fill) { $("calName").value = t.dataset.fill; $("calType").value = "airport"; $("calName").focus(); }
+    else if (t.dataset.act === "clear") deselect();
+  });
+
+  // my aircraft
+  $("meName").value = st.me;
+  const setMe = () => { save("me", $("meName").value.trim()); meSeen = false; lastQueue = null; afterUpdate(true); drawAll(); };
+  $("meSave").onclick = setMe;
+  $("meName").addEventListener("keydown", (e) => { if (e.key === "Enter") setMe(); });
+  bind("followChk", "follow", "chk", () => { syncFollowUI(); if (st.follow && ME?.position) map.panTo(ll(ME.position)); });
+  $("btnFollow").onclick = () => { save("follow", !st.follow); syncFollowUI(); if (st.follow && ME?.position) map.setView(ll(ME.position), Math.max(map.getZoom(), -1)); };
+  $("btnFit").onclick = () => { const b = JSON.parse(map.getContainer().dataset.bounds); map.fitBounds(b); };
+  syncFollowUI();
+
+  // settings
+  bind("setTheme", "theme", "sel", () => { document.documentElement.dataset.theme = st.theme; });
+  bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); });
+  bind("setLabels", "labels", "sel", drawAll);
+  bind("setVec", "vec", "sel", drawVectors);
+  bind("setTrails", "trails", "chk", applyTrails);
+  bind("setTrailLen", "trailLen", "num", applyTrails);
+  bind("setRadius", "radius", "num", renderBusiest);
+  bind("setProxNm", "proxNm", "num", () => afterUpdate(false));
+  bind("setProxFt", "proxFt", "num", () => afterUpdate(false));
+  bind("setWatch", "watch", "sel");
+  bind("setBurn", "burn", "num", renderFuel);
+  bind("setReserve", "reserve", "num", renderFuel);
+  bind("setCruise", "cruise", "num", renderFuel);
+  document.documentElement.dataset.theme = st.theme;
+  $("btnNotify").onclick = async () => {
+    if (!("Notification" in window)) { toast("This browser does not support notifications."); return; }
+    const r = await Notification.requestPermission();
+    toast(r === "granted" ? "Notifications enabled (shown when this tab is in the background)." : "Notifications were not allowed.");
+  };
+
+  // measure / replay / share
+  $("btnMeasure").onclick = () => setMode("measure");
+  $("rpLoad").onclick = loadReplay;
+  $("rpPlay").onclick = toggleReplayPlay;
+  $("rpLive").onclick = () => exitReplay(false);
+  $("rpSlider").addEventListener("input", (e) => { if (replay) { replay.i = +e.target.value; drawFrame(); } });
+  $("btnShare").onclick = async () => {
+    try { await navigator.clipboard.writeText(location.href); toast("Link copied. It centres on the selected aircraft or airport."); }
+    catch { toast("Copy this link: " + esc(location.href)); }
+  };
+  window.addEventListener("hashchange", () => { applyHash(false); resolvePending(); });
+
+  // bounds + calibration
+  const b = getBounds();
+  [["bXMin", "xMin"], ["bXMax", "xMax"], ["bYMin", "yMin"], ["bYMax", "yMax"]].forEach(([id, k]) => { $(id).value = b[k]; });
+  $("bApply").onclick = () => {
+    const nb = { xMin: +$("bXMin").value, xMax: +$("bXMax").value, yMin: +$("bYMin").value, yMax: +$("bYMax").value };
+    if (!(nb.xMin < nb.xMax && nb.yMin < nb.yMax)) { toast("Min values must be smaller than max values.", "warn"); return; }
+    save("bounds", nb); location.reload();
+  };
+  $("bReset").onclick = () => { save("bounds", null); location.reload(); };
+  $("btnCal").onclick = () => setMode("place");
+  $("calType").onchange = () => { $("calRwLbl").hidden = $("calType").value !== "airport"; };
+  $("calHere").onclick = () => { if (!ME?.position) { $("calStatus").textContent = "Your aircraft is not visible yet."; return; } placeEntity(ME.position); };
+  $("calExpAp").onclick = () => download("airports.json", { bounds: getBounds(), airports: Object.fromEntries(Object.entries(AP).sort().map(([k, v]) => [k, { x: v.x, y: v.y, runways: (v.runways || []).map(normRw) }])) });
+  $("calExpWp").onclick = () => download("waypoints.json", { waypoints: Object.fromEntries(Object.entries(WP).sort().map(([k, v]) => [k, { x: v.x, y: v.y }])) });
+  $("calClear").onclick = () => { if (confirm("Remove all airports and waypoints stored in this browser?")) { cal.airports = {}; cal.waypoints = {}; LS.set("cal", cal); mergeConfig(); drawAirports(); drawWaypoints(); refreshCal(); } };
+  setInterval(() => { renderAtc(); if (selectedAp) renderApCard(); }, 30000); // refresh "time on position"
+}
+
+(async function init() {
+  const h = parseHash();
+  if (h.srv === "event") { server = "event"; $("srv").value = "event"; }
+  await loadConfig();
+  buildMap();
+  drawAirports(); drawWaypoints();
+  bindUI();
+  applyHash(true);
+  connect();
+  loadAccount();
+})();

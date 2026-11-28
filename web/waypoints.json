@@ -1,0 +1,4 @@
+{
+  "_help": "Waypoints and navaids used to draw flight plan routes. Add entries as NAME: { x, y } in studs (use the Calibrate tool and export). Route strings are matched token by token against these names and against airport codes.",
+  "waypoints": {}
+}
