@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#131a24">
-<title>ATC24 Live Map</title>
+<title>Map24</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234a688c'/%3E%3Cpath d='M5 9l7-3 8 3 7-3v17l-7 3-8-3-7 3z' fill='%23e6ebf2'/%3E%3Cpath d='M12 6v17M20 9v17' stroke='%234a688c' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='16' cy='15' r='3' fill='%23ff4d4d'/%3E%3C/svg%3E">
@@ -89,7 +89,7 @@
 <aside>
   <div class="aside-head">
     <div class="row">
-      <span class="brand">ATC24 <i>Live</i></span>
+      <span class="brand">Map<i>24</i></span>
       <select id="srv" aria-label="Server" style="flex:0 1 150px"><option value="main">Main server</option><option value="event">Event server</option></select>
       <span id="badge" class="badge" role="status">connecting</span>
     </div>
@@ -151,6 +151,7 @@
       <div class="gbody">
         <div class="row" style="gap:8px"><button id="btnMeasure">Measure distance</button><span id="measureOut" class="mute small"></span></div>
         <div class="hint">Click two points on the map. Shortcut: M. Esc to stop.</div>
+        <div class="hint"><b>Right-click and drag</b> on the map to draw a line with the heading at each end and the distance in the middle. Right-click a line to remove it.</div>
       </div>
     </details>
 
@@ -182,10 +183,10 @@
           <label>Speed vectors<select id="setVec"><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></label>
         </div>
         <label class="chk" style="margin-top:4px"><input type="checkbox" id="setTrails"> Show trails</label>
-        <div class="hint">Unselected aircraft show a short trail. Click an aircraft to see its whole trail from the gate. Trails are saved in this browser, so a refresh keeps them.</div>
+        <div class="hint">Unselected aircraft show a 3 minute trail. Click an aircraft to see its whole trail from the gate. Trails are saved in this browser, so a refresh keeps them.</div>
         <button id="btnClearTrails" style="margin-bottom:8px">Clear all trails</button>
         <div class="grid2">
-          <label title="Points kept for unselected aircraft. One point every 5 s, so 12 = 1 min and 60 = 5 min.">Other trails (points, 12 = 1 min)<input type="number" id="setTrailLen" min="5" max="700"></label>
+          <label title="Points kept for unselected aircraft. One point every 5 s, so 12 = 1 min and 36 = 3 min.">Other trails (points, 12 = 1 min)<input type="number" id="setTrailLen" min="5" max="700"></label>
           <label>Airport radius (NM)<input type="number" id="setRadius" min="1" max="30"></label>
         </div>
       </div>
@@ -266,6 +267,7 @@
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="tiles.js"></script>
 <script src="app.js"></script>
 <script src="aligner.js"></script>
 <script src="ux.js"></script>

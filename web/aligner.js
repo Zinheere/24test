@@ -174,6 +174,7 @@
     AL.followWas = st.follow; st.follow = false; syncFollowUI(); // camera must not move while the image is being dragged
     AL.start = fromB(getBounds()); AL.cur = { ...AL.start }; AL.undo = [];
     map.dragging.disable(); map.setMaxBounds(null);
+    if (mapImage?.tiles) { map.removeLayer(mapImage.tiles); mapImage.overlay.setBounds(toLL(toB(AL.cur))); mapImage.overlay.addTo(map); } // dragging moves the whole image, so show it as one piece (downloaded only now)
     AL.layer = L.layerGroup().addTo(map);
     AL.rect = L.rectangle(toLL(toB(AL.cur)), { color: "#4cc2ff", weight: 2, dashArray: "6 4", fill: false, interactive: false }).addTo(AL.layer);
     AL.marks = L.layerGroup().addTo(AL.layer);
@@ -187,6 +188,7 @@
     if (!AL.on) return;
     const b = getBounds(); // the saved bounds if we just saved, the old ones if we cancelled
     AL.img.setBounds(toLL(b)); AL.img.setOpacity(1);
+    if (mapImage?.tiles) { map.removeLayer(mapImage.overlay); mapImage.tiles.setBounds(toLL(b)); map.addLayer(mapImage.tiles); } // back to tiles at the final position
     map.removeLayer(AL.layer); AL.layer = null; AL.handles = []; AL.drag = null;
     AL.on = false; mode = null;
     map.dragging.enable();
@@ -252,7 +254,8 @@
   window.initAligner = function initAligner() {
     if (AL.ready) return;
     AL.ready = true;
-    map.eachLayer((l) => { if (l instanceof L.ImageOverlay) AL.img = l; });
+    AL.img = mapImage?.overlay || null; // the full-size image: on the map all the time, or (with tiles) only while aligning
+    if (!AL.img) map.eachLayer((l) => { if (l instanceof L.ImageOverlay) AL.img = l; });
     bindPointer();
     map.on("click", (e) => { if (AL.on && AL.fit.active !== null) fitClick(e.latlng); });
     const toggle = () => (AL.on ? requestClose() : enter());

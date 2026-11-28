@@ -1,4 +1,4 @@
-# ATC24 Live Map (v1)
+# Map24 (v1)
 
 Node server holds one upstream connection to 24data, caches state, and fans out to browsers over SSE. The frontend is a static Leaflet map.
 
@@ -19,6 +19,14 @@ Open http://localhost:3000. Requires Node 20+.
 3. The old numeric fields are still available under Tools → Map calibration → Numeric bounds (advanced).
 
 Hover the map to see live stud coordinates in the bottom-left corner (click to copy).
+
+## Faster map loading (tiles)
+A big `map.png` is slow to load and heavy to zoom. Cut it into tiles once and the browser only fetches what is on screen:
+
+    npm install              # installs sharp (dev only, used just for tiling)
+    npm run tiles            # web/assets/map.png -> web/assets/tiles/   (options: --format png|webp|jpg, --tile 512, --quality 85)
+
+The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, and falls back to the single image when it does not. Delete `web/assets/tiles` to go back. Re-run `npm run tiles` whenever `map.png` changes; moving or scaling the map with the aligner does **not** need new tiles. (While the aligner is open it shows the full image so dragging stays smooth, so that is the only time `map.png` itself is downloaded.)
 
 ## Shortcuts
 `/` search · `F` follow · `M` measure · `A` align map · `S` hide/show side panel · `0` fit map · `Esc` clear

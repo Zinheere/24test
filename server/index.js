@@ -344,7 +344,7 @@ async function discordCallback(req, res, url) {
 }
 
 // ---------- HTTP ----------
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json" };
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json" };
 const json = (res, code, body) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
 
 http.createServer((req, res) => {
@@ -402,7 +402,10 @@ http.createServer((req, res) => {
   if (!file.startsWith(WEB)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); return res.end("Not found"); }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
+    const headers = { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" };
+    // map tiles never change once written (the page asks for them with ?v=<build time>), so browsers can keep them; meta.json stays fresh
+    if (rel.startsWith("/assets/tiles/") && rel !== "/assets/tiles/meta.json") headers["Cache-Control"] = "public, max-age=604800, immutable";
+    res.writeHead(200, headers);
     res.end(buf);
   });
 }).listen(C.port, () => console.log(`[http] http://localhost:${C.port}`));

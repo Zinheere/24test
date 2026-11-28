@@ -1,5 +1,5 @@
 "use strict";
-/* ATC24 Live Map client.
+/* Map24 client.
    Coordinates: stud x/y as in the 24data API (-y is north). Leaflet lat = -y, lng = x. */
 
 // Leaflet rounds every projected point to a whole pixel, which turns trails into jagged staircases.
@@ -22,8 +22,9 @@ L.Polyline.include({
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem("atc24." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("atc24." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+  // Saved under "map24."; settings saved before the rename (as "atc24.") are still read, so nothing is lost, and move over the next time they are saved.
+  get(k, d) { try { const v = localStorage.getItem("map24." + k) ?? localStorage.getItem("atc24." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("map24." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
 const STUDS_PER_NM = 3307.14286;
 const GAME_KT_TO_STUDS_S = 0.5442765;
@@ -46,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 60, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 60 x 5 s = 5 min
+const DEFAULTS = { me: "", follow: true, theme: "dark", units: "av", labels: "full", vec: "sel", trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250, bounds: null }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -95,6 +96,15 @@ const getBounds = () => {
   return { xMin: b.xMin, xMax: b.xMax, yMin: Math.round(cy - height / 2), yMax: Math.round(cy + height / 2) };
 };
 const loadImage = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+// tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
+// drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
+async function loadTileMeta() {
+  try {
+    const m = await (await fetch("assets/tiles/meta.json", { cache: "no-cache" })).json();
+    const ok = [m.w, m.h, m.tile, m.levels, m.maxLevel].every((v) => Number.isInteger(v) && v > 0) && typeof m.ext === "string";
+    return ok && typeof L.TiledMap === "function" ? m : null;
+  } catch { return null; } // no tiles (or not JSON): fall back to the single image
+}
 const rwHeading = (id) => { const n = parseInt(id, 10); return isNaN(n) ? 0 : ((n * 10 - 1 + 360) % 360) + 1; };
 const normRw = (r) => (typeof r === "string" ? { id: r.toUpperCase(), heading: rwHeading(r) } : { id: String(r.id).toUpperCase(), heading: isNum(+r.heading) && r.heading !== "" ? +r.heading : rwHeading(r.id) });
 function parseRunways(text) {
@@ -103,6 +113,7 @@ function parseRunways(text) {
 
 // ---------- state ----------
 let map, server = "main", es = null, mode = null, mpts = [], pending = null, focus = null, replay = null, ACC = {};
+let mapImage = null, TILES = null; // mapImage: { overlay, tiles }; TILES: tiles/meta.json when the map has been tiled
 let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
 const A = new Map(), markers = new Map(), trails = new Map();
 let liveLayer, trailLayer, vecLayer, routeLayer, apLayer, wpLayer, measureLayer, replayLayer;
@@ -114,7 +125,13 @@ function buildMap() {
   const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
   // SVG renderer (not canvas) keeps trails/lines crisp at every zoom level; maxZoom 6 allows deep zoom-in
   map = L.map("map", { crs: L.CRS.Simple, minZoom: MIN_ZOOM, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false });
-  L.imageOverlay("assets/map.png", bounds).addTo(map);
+  // The map is drawn from tiles when assets/tiles exists (npm run tiles), otherwise from the single image. Either way the full-size
+  // image overlay is kept as mapImage.overlay: it is what the aligner drags (shown only while aligning when tiles are in use).
+  // It sits in the tile pane, below the trail/vector layers, so it never covers them.
+  const overlay = L.imageOverlay("assets/map.png", bounds, { pane: "tilePane" });
+  const tiles = TILES ? new L.TiledMap(TILES, bounds) : null;
+  (tiles || overlay).addTo(map);
+  mapImage = { overlay, tiles };
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
@@ -231,7 +248,7 @@ const trailStyle = (col) => ({ weight: 2, opacity: 0.75, color: col, smoothFacto
 // loaded from history and trails recorded live line up and last the same amount of time.
 const TRAIL_MS = 5000;
 // Every observation of a flight is kept (gate, taxi, takeoff, flight, landing), up to TRAIL_CAP points. What is DRAWN depends on selection:
-// the selected aircraft shows its whole trail from the gate; every other airborne aircraft shows only its last st.trailLen points (60 = about 5 min).
+// the selected aircraft shows its whole trail from the gate; every other airborne aircraft shows only its last st.trailLen points (36 = about 3 min).
 const trailCap = () => TRAIL_CAP;
 const newTrail = () => ({ pts: [], last: 0, line: null, v: 0, sm: null, smV: -1, smFull: false, gate: 0, still: 0, gnd: false, flew: false });
 const capTrail = (t) => {
@@ -359,6 +376,60 @@ function drawVectors() {
     L.polyline([ll(a.position), ll(end)], { weight: 2, color: "#fff", opacity: 0.85, dashArray: "4 3", interactive: false }).addTo(vecLayer);
   }
 }
+
+// ---------- right-click lines ----------
+// Press the right mouse button on the map, drag, and let go: a line stays with the heading at each end (outbound at the start,
+// the reciprocal at the finish) and the distance in the middle. Right-click on a line, without dragging, to remove it.
+// These lines are separate from the Measure tool, which still works with left clicks.
+const rcLines = []; // { a, b, g }: stud points and the layer group drawn for them
+let rcLayer = null;
+const hdgSide = (h) => (h >= 45 && h < 135 ? "left" : h >= 135 && h < 225 ? "top" : h >= 225 && h < 315 ? "right" : "bottom"); // label sits on the side away from the line
+function drawRcLine(g, a, b) {
+  g.clearLayers();
+  const h = brg(a, b), r = (h + 180) % 360, col = "#4cc2ff";
+  L.polyline([ll(a), ll(b)], { color: col, weight: 2, opacity: 0.95, interactive: false }).addTo(g);
+  const tip = (p, text, dir) => L.circleMarker(ll(p), { radius: 3, color: col, weight: 2, fillColor: col, fillOpacity: 1, interactive: false }).addTo(g)
+    .bindTooltip(text, { permanent: true, direction: dir, className: "mtip", offset: [0, 0] });
+  tip(a, `${pad3(h)}°`, hdgSide(h));
+  tip(b, `${pad3(r)}°`, hdgSide(r));
+  L.circleMarker(ll({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), { radius: 0, opacity: 0, fillOpacity: 0, interactive: false }).addTo(g)
+    .bindTooltip(U.dist(dNM(a, b)), { permanent: true, direction: "center", className: "mtip" });
+}
+function bindRightLines() {
+  rcLayer = L.layerGroup().addTo(map);
+  const c = map.getContainer();
+  let d = null; // the line being drawn: { id, a, b, g, x, y, moved }
+  c.addEventListener("contextmenu", (e) => e.preventDefault());
+  const pt = (e) => { const p = map.mouseEventToLatLng(e); return { x: p.lng, y: -p.lat }; };
+  c.addEventListener("pointerdown", (e) => {
+    if (e.button !== 2 || mode || d || e.target.closest(".leaflet-control, #mapbtns, #replaybar, #alignpanel")) return;
+    d = { id: e.pointerId, a: pt(e), b: null, g: L.layerGroup().addTo(rcLayer), x: e.clientX, y: e.clientY, moved: false };
+    try { c.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  });
+  c.addEventListener("pointermove", (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return; // a click, not a drag
+    d.moved = true; d.b = pt(e);
+    drawRcLine(d.g, d.a, d.b);
+  });
+  const end = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const cur = d; d = null;
+    if (e.type === "pointercancel" || (cur.moved && !cur.b)) { rcLayer.removeLayer(cur.g); return; }
+    if (cur.moved) { rcLines.push({ a: cur.a, b: cur.b, g: cur.g }); return; }
+    // plain right-click: remove the line under the cursor, if there is one
+    rcLayer.removeLayer(cur.g);
+    const at = map.mouseEventToContainerPoint(e);
+    let best = null, bd = 12; // within 12 px
+    for (const l of rcLines) {
+      const k = L.LineUtil.pointToSegmentDistance(at, map.latLngToContainerPoint(ll(l.a)), map.latLngToContainerPoint(ll(l.b)));
+      if (k < bd) { bd = k; best = l; }
+    }
+    if (best) { rcLayer.removeLayer(best.g); rcLines.splice(rcLines.indexOf(best), 1); }
+  };
+  c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+}
+const redrawRcLines = () => rcLines.forEach((l) => drawRcLine(l.g, l.a, l.b)); // after a units change, so the distance label follows
 
 // ---------- airports on the map ----------
 function staffState(icao) {
@@ -931,7 +1002,8 @@ function bindUI() {
 
   // settings
   bind("setTheme", "theme", "sel", () => { document.documentElement.dataset.theme = st.theme; });
-  bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); });
+  bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); redrawRcLines(); });
+  bindRightLines(); // right-drag on the map draws a line with headings at both ends
   bind("setLabels", "labels", "sel", drawAll);
   bind("setVec", "vec", "sel", drawVectors);
   bind("setTrails", "trails", "chk", applyTrails);
@@ -985,8 +1057,10 @@ function bindUI() {
   const h = parseHash();
   if (h.srv === "event") { server = "event"; $("srv").value = "event"; }
   await loadConfig();
-  const img = await loadImage("assets/map.png"); // need the real pixel size so the overlay keeps its proportions
-  if (img) { IMG.w = img.naturalWidth; IMG.h = img.naturalHeight; }
+  // need the real pixel size so the map keeps its proportions: tiled maps carry it in meta.json, so the big image is never downloaded just to measure it
+  TILES = await loadTileMeta();
+  if (TILES) { IMG.w = TILES.w; IMG.h = TILES.h; }
+  else { const img = await loadImage("assets/map.png"); if (img) { IMG.w = img.naturalWidth; IMG.h = img.naturalHeight; } }
   buildMap();
   requestAnimationFrame(animateFrame);
   drawAirports(); drawWaypoints();
