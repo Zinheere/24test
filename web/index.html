@@ -20,6 +20,7 @@
     <button id="btnFit" title="Fit whole map (0)" aria-label="Fit whole map">⤢</button>
     <button id="btnAlign" title="Align map image: move and scale it (A)" aria-label="Align map image" aria-pressed="false">✥</button>
     <button id="btnSide" title="Hide side panel (S)" aria-label="Toggle side panel" aria-pressed="false">◨</button>
+    <button id="btnHelp" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" aria-haspopup="dialog">?</button>
   </div>
 
   <div id="alignpanel" role="dialog" aria-label="Align map image" hidden>
@@ -181,7 +182,7 @@
       <summary>Display</summary>
       <div class="gbody">
         <div class="grid2">
-          <label>Theme<select id="setTheme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label>Theme<select id="setTheme"><option value="system">Match system</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
           <label>Units<select id="setUnits"><option value="av">ft · kt · NM</option><option value="met">m · km/h · km</option></select></label>
           <label>Labels<select id="setLabels"><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></label>
           <label>Speed vectors<select id="setVec"><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></label>
@@ -267,10 +268,32 @@
       <div class="gbody"><div id="account" class="mute">…</div></div>
     </details>
 
-    <div class="hint" style="margin-top:14px">Shortcuts: <kbd>/</kbd> search · <kbd>F</kbd> follow · <kbd>M</kbd> measure · <kbd>A</kbd> align map · <kbd>S</kbd> side panel · <kbd>0</kbd> fit map · <kbd>Esc</kbd> clear</div>
+    <div class="hint" style="margin-top:14px">Shortcuts: <kbd>/</kbd> search · <kbd>F</kbd> follow · <kbd>M</kbd> measure · <kbd>A</kbd> align map · <kbd>S</kbd> side panel · <kbd>0</kbd> fit map · <kbd>Esc</kbd> clear · <kbd>?</kbd> all shortcuts</div>
   </section>
 </aside>
 <div id="sideResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel: drag, or use the arrow keys. Double-click to reset." tabindex="0" title="Drag to resize · double-click to reset"></div>
+
+<dialog id="help" class="help" aria-labelledby="helpTitle">
+  <div class="help-head"><b id="helpTitle">Keyboard shortcuts &amp; gestures</b><span class="grow"></span><button id="helpClose" class="ghost" aria-label="Close">✕</button></div>
+  <div class="help-body">
+    <dl class="keys">
+      <dt><kbd>/</kbd></dt><dd>Search aircraft</dd>
+      <dt><kbd>F</kbd></dt><dd>Follow my aircraft</dd>
+      <dt><kbd>M</kbd></dt><dd>Measure distance</dd>
+      <dt><kbd>A</kbd></dt><dd>Align map image</dd>
+      <dt><kbd>S</kbd></dt><dd>Hide or show the side panel</dd>
+      <dt><kbd>0</kbd></dt><dd>Fit the whole map</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Clear selection, close the airport or stop a tool</dd>
+      <dt><kbd>?</kbd></dt><dd>Show or hide this list</dd>
+    </dl>
+    <h3>On the map</h3>
+    <dl class="keys">
+      <dt>Right-drag</dt><dd>Draw a line with the heading at each end and the distance</dd>
+      <dt>Click a position</dt><dd>Copy the stud coordinates shown at the bottom left</dd>
+      <dt>Drag the panel edge</dt><dd>Resize the side panel. Double-click it to reset</dd>
+    </dl>
+  </div>
+</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="tiles.js"></script>

@@ -103,8 +103,12 @@
 
   function a11y() {
     const nav = $("tabs"), tabs = [...nav.querySelectorAll("button")];
-    const sync = () => tabs.forEach((b) => b.setAttribute("aria-selected", String(b.classList.contains("on"))));
-    tabs.forEach((b) => { b.setAttribute("role", "tab"); b.addEventListener("click", sync); });
+    const sync = () => tabs.forEach((b) => { const on = b.classList.contains("on"); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; }); // only the open tab is in the Tab order; arrows move between tabs
+    tabs.forEach((b) => {
+      b.setAttribute("role", "tab"); b.addEventListener("click", sync);
+      b.id = "tab-" + b.dataset.tab; b.setAttribute("aria-controls", "pane-" + b.dataset.tab);
+    });
+    document.querySelectorAll("section[data-pane]").forEach((s) => { s.id = "pane-" + s.dataset.pane; s.setAttribute("role", "tabpanel"); s.setAttribute("aria-labelledby", "tab-" + s.dataset.pane); });
     new MutationObserver(sync).observe(nav, { subtree: true, attributes: true, attributeFilter: ["class"] }); // showTab() is also called from code
     sync();
     nav.addEventListener("keydown", (e) => { // arrow keys move between tabs
@@ -135,10 +139,74 @@
     };
   }
 
+  // Shortcuts dialog: opens from the ? button or the ? key. It is a native modal <dialog>, so focus stays inside and Esc closes it.
+  function help() {
+    const dlg = $("help"), btn = $("btnHelp");
+    if (!dlg || !btn) return;
+    if (typeof dlg.showModal !== "function") { btn.hidden = true; return; } // very old browser
+    const open = () => { if (!dlg.open) dlg.showModal(); };
+    btn.onclick = open;
+    $("helpClose").onclick = () => dlg.close();
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // click on the dimmed backdrop
+    dlg.addEventListener("keydown", (e) => { // nothing typed in here may trigger the map shortcuts underneath
+      if (e.key === "?") { e.preventDefault(); dlg.close(); }
+      e.stopPropagation();
+    });
+    dlg.addEventListener("close", () => { if (document.body.contains(btn) && btn.offsetParent) btn.focus({ preventScroll: true }); });
+    document.addEventListener("keydown", (e) => {
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "?") { e.preventDefault(); open(); }
+    });
+  }
+
+  // Theme: "Match system" follows the operating system's light or dark setting and keeps the browser bar colour in step.
+  function theme() {
+    const sel = $("setTheme"), mq = window.matchMedia("(prefers-color-scheme: light)"), meta = document.querySelector('meta[name="theme-color"]');
+    const apply = () => {
+      const pref = sel.value || "dark";
+      const t = pref === "system" ? (mq.matches ? "light" : "dark") : pref;
+      document.documentElement.dataset.theme = t;
+      if (meta) meta.content = t === "light" ? "#ffffff" : "#131a24";
+    };
+    sel.addEventListener("change", apply); // runs after app.js's own handler, so it has the final say
+    mq.addEventListener("change", apply);
+    apply();
+  }
+
+  // Connection badge: a plain-language tooltip, and a toast when the live feed drops or comes back (not on the first connect).
+  function connection() {
+    const b = $("badge"), TIP = { live: "Receiving live data", stale: "Data is delayed, or the server is polling", off: "No data from the game right now" };
+    let prev = "";
+    const read = () => ["live", "stale", "off"].find((c) => b.classList.contains(c)) || "";
+    new MutationObserver(() => {
+      const k = read();
+      if (!k) return;
+      b.title = TIP[k];
+      if (prev && k !== prev) {
+        if (k === "live") toast("Live data is back.", "", 3500);
+        else if (k === "off") toast("Lost the live feed. Positions shown are the last known ones.", "bad", 8000);
+        else if (prev === "live") toast("Data is delayed. Positions may be out of date.", "warn", 6000);
+      }
+      prev = k;
+    }).observe(b, { attributes: true, attributeFilter: ["class"] });
+    prev = read();
+  }
+
+  // a soft shadow under the sticky panel header once the content has scrolled beneath it
+  function headShadow() {
+    const aside = document.querySelector("aside"), head = aside.querySelector(".aside-head");
+    const f = () => head.classList.toggle("scrolled", aside.scrollTop > 2);
+    aside.addEventListener("scroll", f, { passive: true });
+    f();
+  }
+
   window.initEnhancements = function initEnhancements() {
     if (done) return;
     done = true;
     sidebar(); sideResize(); remember(); a11y(); coords(); trailControls();
+    help(); theme(); connection(); headShadow();
+
     if (typeof initAligner === "function") initAligner();
   };
   if (window.__uiReady) window.initEnhancements(); // app.js finished before this file loaded
