@@ -615,7 +615,31 @@ function updateMeUI() {
   bar.hidden = false; bar.innerHTML = h; $("meCard").className = "card"; $("meCard").innerHTML = h;
   renderFp();
 }
+// Flight tab: who is on ATC and what the ATIS says at your departure, arrival and any airports named in your route, plus any Centre (en route) controllers online.
+// (The 24data feed carries positions and holders, not radio frequencies, so none are shown.)
+function renderFlightAtc() {
+  const el = $("fpAtc"), fp = ME?.fp;
+  if (!fp) { el.className = "mute"; el.textContent = ME ? "No flight plan received yet." : "Needs your aircraft and a flight plan."; return; }
+  const dep = up(fp.departing), arr = up(fp.arriving);
+  const via = [...new Set(String(fp.route || "").toUpperCase().split(/[\s,>\-]+/).filter((t) => t && t !== "DCT" && AP[t] && t !== dep && t !== arr))];
+  const stops = [["DEP", dep], ...via.map((t) => ["VIA", t]), ["ARR", arr]].filter(([, i]) => i && i !== "N/A");
+  const shown = new Set(stops.map(([, i]) => i));
+  const posRow = (p) => {
+    const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
+    return `<div class="row"><span><b>${esc(p.position)}</b></span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
+  };
+  let h = stops.map(([tag, icao]) => {
+    const ctl = atcData.filter((p) => p.airport === icao).sort(byPos), atis = atisData.find((a) => a.airport === icao);
+    return `<div class="card fpa"><div class="row"><span><a class="lnk" data-ap="${esc(icao)}"><b>${esc(icao)}</b></a> <span class="tag">${tag}</span></span><span class="small mute">${atis ? `ATIS <b>${esc(atis.letter)}</b>` : "no ATIS"}</span></div>`
+      + (ctl.length ? ctl.map(posRow).join("") : '<div class="mute small">No ATC positions listed</div>')
+      + (atis ? `<details><summary>ATIS ${esc(atis.letter)}</summary><pre>${esc((atis.lines || []).join("\n"))}</pre></details>` : "") + "</div>";
+  }).join("");
+  const ctr = atcData.filter((p) => p.position === "CTR" && p.holder && !shown.has(p.airport));
+  if (ctr.length) h += `<div class="card fpa"><b>Centre (en route) online</b><div class="ctr">${ctr.map((p) => `<div class="row"><span><a class="lnk" data-ap="${esc(p.airport)}">${esc(p.airport)}</a> CTR</span><span>${esc(p.holder)}</span></div>`).join("")}</div></div>`;
+  el.className = ""; el.innerHTML = h;
+}
 function renderFp() {
+  renderFlightAtc();
   const el = $("fpCard"), fp = ME?.fp;
   if (!fp) { el.className = "mute"; el.textContent = ME ? "No flight plan received yet." : "—"; renderFuel(); return; }
   const dep = AP[up(fp.departing)], dest = destOf(ME), e = etaTo(ME, dest);
