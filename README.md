@@ -29,7 +29,11 @@ A big `map.png` is slow to load and heavy to zoom. Cut it into tiles once and th
 The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, and falls back to the single image when it does not. Delete `web/assets/tiles` to go back. Re-run `npm run tiles` whenever `map.png` changes; moving or scaling the map with the aligner does **not** need new tiles. (While the aligner is open it shows the full image so dragging stays smooth, so that is the only time `map.png` itself is downloaded.)
 
 ## Shortcuts
-`/` search · `F` follow · `M` measure · `A` align map · `S` hide/show side panel · `0` fit map · `Esc` clear
+`/` search · `F` follow · `M` measure · `A` align map · `S` hide/show side panel · `0` fit map · `Esc` clear (closes the open airport too)
+
+## Side panel
+- **Drag its inner edge** to make it wider or narrower (taller or shorter on a phone, where it sits under the map). Double-click the edge to reset. With the edge focused, arrow keys resize (Shift = bigger steps). The size is remembered.
+- The **Airports & ATC** tab is one list: every airport with who is on ATC, the ATIS letter and the bearing/distance from you. Filter by *All*, *ATC online* (also hides unstaffed airports on the map) or *My route*. Pick an airport (or click it on the map) to open its card at the top: ATC and queues, ATIS, wind and runway components, inbound and ground traffic. Search matches airport codes and controller names; Enter opens the first match.
 
 ## API
 - `GET /api/snapshot?server=main|event`

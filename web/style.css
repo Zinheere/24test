@@ -16,7 +16,7 @@
 }
 * { box-sizing:border-box; }
 html,body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
-body { display:grid; grid-template-columns:1fr clamp(330px,26vw,400px); }
+body { display:grid; grid-template-columns:minmax(0,1fr) var(--side, clamp(330px,26vw,400px)); } /* --side is set by the drag handle (ux.js) */
 body.noside { grid-template-columns:1fr; }
 body.noside aside { display:none; }
 code { background:var(--bg); padding:1px 5px; border-radius:5px; font-size:12px; }
@@ -205,10 +205,43 @@ details.al-fit > summary { font-size:13px; font-weight:600; }
 /* while aligning, aircraft and airport markers must not steal clicks or drags from the image */
 #map.aligning .leaflet-marker-icon:not(.al-h) { pointer-events:none !important; }
 
+/* ---------- resizable side panel (drag its edge; ux.js) ---------- */
+#sideResize { position:fixed; z-index:1100; top:0; bottom:0; right:var(--side, clamp(330px,26vw,400px)); width:14px; margin-right:-7px; cursor:col-resize; touch-action:none; outline:none; }
+#sideResize::before { content:""; position:absolute; top:0; bottom:0; left:50%; width:3px; margin-left:-1.5px; background:var(--acc); opacity:0; transition:opacity .12s; }
+#sideResize::after { content:""; position:absolute; top:50%; left:50%; width:4px; height:44px; margin:-22px 0 0 -2px; border-radius:4px; background:var(--line2); transition:background .12s; }
+#sideResize:hover::before, #sideResize:focus-visible::before, body.resizing #sideResize::before { opacity:.85; }
+#sideResize:hover::after, #sideResize:focus-visible::after, body.resizing #sideResize::after { background:var(--acc); }
+body.noside #sideResize { display:none; }
+body.resizing { user-select:none; cursor:col-resize; }
+body.resizing #map, body.resizing aside { pointer-events:none; }
+
+/* ---------- airports & ATC: one list, one card ---------- */
+.seg { display:flex; gap:4px; margin:0 0 8px; }
+.seg button { flex:1; min-height:32px; padding:4px 8px; font-size:13px; }
+#apList { display:flex; flex-direction:column; gap:6px; margin-bottom:10px; }
+.aprow { display:block; width:100%; text-align:left; padding:8px 10px; min-height:0; border-radius:var(--r); }
+.aprow.sel { border-color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, var(--panel2)); }
+.aprow .apmain { display:flex; align-items:center; gap:6px; }
+.aprow .d { margin:0 5px 0 3px; flex:none; }
+.aprow .icao { font-size:14px; letter-spacing:.02em; }
+.aprow .tag { font-size:10px; font-weight:700; padding:1px 6px; border-radius:99px; background:var(--acc); color:var(--acc-ink); }
+.chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+.chip { font-size:11px; padding:1px 8px; border-radius:99px; border:1px dashed var(--line2); color:var(--mute); white-space:nowrap; }
+.chip.tw { border:1px solid var(--ok); color:var(--ok); background:color-mix(in srgb, var(--ok) 12%, transparent); }
+.chip.gn { border:1px solid var(--warn); color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); }
+.apcard { margin-top:12px; }
+.apcard .aphead { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.apcard .aphead .ghost { min-height:30px; width:30px; padding:0; }
+
 /* ---------- small screens ---------- */
 @media (max-width:800px) {
-  body { grid-template-columns:1fr; grid-template-rows:52vh 1fr; }
+  body { grid-template-columns:1fr; grid-template-rows:1fr var(--sideh, 48vh); }
   body.noside { grid-template-rows:1fr; }
+  /* on a phone the panel sits below the map, so its draggable edge is the top one */
+  #sideResize { top:auto; bottom:var(--sideh, 48vh); left:0; right:0; width:auto; height:18px; margin:0 0 -9px; cursor:row-resize; }
+  #sideResize::before { top:50%; bottom:auto; left:0; right:0; width:auto; height:3px; margin:-1.5px 0 0 0; }
+  #sideResize::after { width:44px; height:4px; margin:-2px 0 0 -22px; }
+  body.resizing { cursor:row-resize; }
   aside { border-left:0; border-top:1px solid var(--line); box-shadow:0 -6px 18px rgba(0,0,0,.25); }
   #ibar { right:60px; font-size:13px; padding:7px 11px; } #ibar .big { font-size:14px; }
   button, select, input[type=text], input[type=number], input[type=search] { min-height:42px; }

@@ -508,7 +508,7 @@ function drawAirports() {
   apLayer.clearLayers();
   for (const [icao, v] of Object.entries(AP)) {
     const s = staffState(icao);
-    if ($("onlyAtc").checked && s === "off") continue;
+    if (apFilter === "atc" && s === "off" && icao !== selectedAp) continue; // the "ATC online" filter also hides unstaffed airports on the map
     const m = L.marker(ll(v), { zIndexOffset: -500, icon: L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7], html: `<div class="apm ${s}"><i></i><span>${esc(icao)}</span></div>` }) }).addTo(apLayer);
     m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAirport(icao, false); });
   }
@@ -705,9 +705,14 @@ function renderBusiest() {
 // ---------- airport card ----------
 function selectAirport(icao, pan) {
   selectedAp = up(icao); focus = "ap";
-  showTab("airports"); renderApCard(); drawOverlays();
+  showTab("airports"); renderApCard(); renderApList(); drawOverlays();
+  document.querySelector("aside").scrollTop = 0; // the airport card sits at the top of the pane
   if (pan && AP[selectedAp]) map.panTo(ll(AP[selectedAp]));
   updateHash();
+}
+function closeAirport() {
+  selectedAp = null; if (focus === "ap") focus = selected ? "cs" : null;
+  renderApCard(); renderApList(); drawOverlays(); updateHash();
 }
 function parseAtisWind(atis) {
   if (!atis) return null;
@@ -734,14 +739,14 @@ function windInfo(icao, atis) {
 }
 function renderApCard() {
   const el = $("apCard"), icao = selectedAp;
-  if (!icao) { el.className = "mute"; el.textContent = "Click an airport on the map or in the ATC tab."; return; }
-  const ap = AP[icao], atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao);
-  const order = { GND: 0, TWR: 1, CTR: 2 };
-  let h = `<div class="row"><b style="font-size:16px">${esc(icao)}</b><span class="mute">${ap ? "" : "not placed on the map"}</span></div>`;
+  el.hidden = !icao;
+  if (!icao) { el.innerHTML = ""; return; }
+  const ap = AP[icao], atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byPos);
+  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${ap ? "" : ' <span class="mute small">not placed on the map</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close (Esc)" aria-label="Close airport">✕</button></div>`;
   if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }
-  h += "<hr>" + (ctl.length ? ctl.sort((x, y) => order[x.position] - order[y.position]).map((p) => {
+  h += "<hr>" + (ctl.length ? ctl.map((p) => {
     const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
-    return `<div class="row"><span>${esc(p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map(esc).join(", ")}</div>` : "");
+    return `<div class="row"><span><b>${esc(p.position)}</b></span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
   }).join("") : '<span class="mute">No ATC positions listed</span>');
   h += "<hr>" + (atis ? `<details open><summary><b>ATIS ${esc(atis.letter)}</b></summary><pre>${esc((atis.lines || []).join("\n"))}</pre></details>` : '<span class="mute">No ATIS</span>');
   const w = windInfo(icao, atis);
@@ -765,18 +770,45 @@ function renderApCard() {
     const rows = [...inbound.map((x) => x.a), ...ground].filter((a) => a.fp);
     h += `<hr><b>Controller board <span class="badge-ctl">Controller</span></b>` + (rows.length ? `<table><tr><th>Call</th><th>Type</th><th>Rules</th><th>FL</th><th>Route</th></tr>${rows.map((a) => `<tr><td>${link(a)}</td><td>${esc(a.aircraftType)}</td><td>${esc(a.fp.flightrules)}</td><td>${esc(a.fp.flightlevel)}</td><td>${esc(up(a.fp.departing))}→${esc(up(a.fp.arriving))}</td></tr>`).join("")}</table>` : ' <span class="mute">no flight plans</span>');
   }
-  el.className = "card"; el.innerHTML = h;
+  el.className = "card apcard"; el.innerHTML = h;
 }
 
-// ---------- ATC / ATIS panes ----------
-function renderAtc() {
-  if (!atcData.length) { $("atc").innerHTML = '<span class="mute">No data</span>'; return; }
-  const order = { GND: 0, TWR: 1, CTR: 2 }, by = {};
-  for (const p of atcData) (by[p.airport] ||= []).push(p);
-  $("atc").innerHTML = Object.keys(by).sort().map((ap) => `<div class="card"><a class="lnk" data-ap="${esc(ap)}"><b>${esc(ap)}</b></a>` + by[ap].sort((x, y) => order[x.position] - order[y.position]).map((p) => {
-    const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
-    return `<div class="row"><span>${esc(p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
-  }).join("") + "</div>").join("");
+// ---------- airport list (airports + ATC + ATIS in one place) ----------
+// One row per airport: who is on ATC, the ATIS letter, and bearing/distance from you. Pick a row (or a map marker) to open its card above the list.
+let apFilter = LS.get("apf", "all"), apListHtml = "";
+const POS_ORDER = { GND: 0, TWR: 1, CTR: 2 };
+const byPos = (x, y) => (POS_ORDER[x.position] ?? 9) - (POS_ORDER[y.position] ?? 9);
+function syncApFilter() {
+  if (!["all", "atc", "route"].includes(apFilter)) apFilter = "all";
+  document.querySelectorAll("#apFilter button").forEach((b) => { const on = b.dataset.f === apFilter; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+}
+function renderApList() {
+  const el = $("apList");
+  if (!el) return;
+  const fp = ME?.fp, dep = fp ? up(fp.departing) : "", arr = fp ? up(fp.arriving) : "";
+  const q = $("apQ").value.trim().toLowerCase();
+  const keys = new Set([...Object.keys(AP), ...atcData.map((p) => p.airport), ...atisData.map((a) => a.airport), dep, arr]);
+  keys.delete(""); keys.delete("N/A");
+  let rows = [...keys].map((icao) => {
+    const ap = AP[icao];
+    return { icao, ap, ctl: atcData.filter((p) => p.airport === icao).sort(byPos), s: staffState(icao), atis: atisData.find((a) => a.airport === icao), e: ME?.position && ap ? etaTo(ME, ap) : null, tag: icao === dep ? "DEP" : icao === arr ? "ARR" : "" };
+  });
+  const total = rows.length;
+  rows = rows.filter((r) => (apFilter !== "atc" || r.s !== "off") && (apFilter !== "route" || r.tag)
+    && (!q || r.icao.toLowerCase().includes(q) || r.ctl.some((p) => String(p.holder || "").toLowerCase().includes(q))));
+  const rank = { tw: 0, gn: 1, off: 2 };
+  // your departure and arrival first, then airports with ATC (tower before partial), then nearest to you, then A-Z
+  rows.sort((x, y) => (!!y.tag - !!x.tag) || (x.tag < y.tag ? 1 : x.tag > y.tag ? -1 : 0) || rank[x.s] - rank[y.s] || ((x.e?.d ?? Infinity) - (y.e?.d ?? Infinity)) || x.icao.localeCompare(y.icao));
+  const chip = (p) => `<span class="chip${p.holder ? (p.position === "TWR" ? " tw" : " gn") : ""}">${esc(p.position)}${p.holder ? " " + esc(p.holder) : ""}</span>`;
+  let out = rows.map((r) => `<button type="button" class="aprow${r.icao === selectedAp ? " sel" : ""}" data-ap="${esc(r.icao)}">`
+    + `<span class="apmain"><i class="d ${r.s}"></i><b class="icao">${esc(r.icao)}</b>${r.tag ? `<span class="tag">${r.tag}</span>` : ""}<span class="grow"></span>`
+    + `<span class="small mute">${r.atis ? `ATIS <b>${esc(r.atis.letter)}</b>` : ""}${r.atis && r.e ? " · " : ""}${r.e ? `${pad3(r.e.brg)}° ${U.dist(r.e.d)}` : ""}</span></span>`
+    + `<span class="chips">${r.ctl.length ? r.ctl.map(chip).join("") : '<span class="mute small">No ATC</span>'}</span></button>`).join("");
+  if (!rows.length) {
+    out = `<div class="empty">${apFilter === "route" ? "Enter your username and file a flight plan to see your departure and arrival here." : apFilter === "atc" ? "No ATC online right now." : "No airports match."}</div>`;
+  }
+  $("apCount").textContent = `${rows.length} of ${total} airports`;
+  if (out !== apListHtml) { apListHtml = out; el.innerHTML = out; } // only touch the page when something changed, so rows do not flicker under the cursor
 }
 function renderAtcLog() {
   const el = $("atclog");
@@ -787,10 +819,7 @@ function renderAtcLog() {
     return `<div class="small"><span class="mute">${fmtZ(l.t)}</span> ${esc(l.airport)} ${esc(l.position)}: ${what}</div>`;
   }).join("");
 }
-function renderAtis() {
-  if (!atisData.length) { $("atis").innerHTML = '<span class="mute">No data</span>'; return; }
-  $("atis").innerHTML = [...atisData].sort((a, b) => a.airport.localeCompare(b.airport)).map((a) => `<details class="card"><summary><a class="lnk" data-ap="${esc(a.airport)}"><b>${esc(a.airport)}</b></a> · ${esc(a.letter)}</summary><pre>${esc((a.lines || []).join("\n"))}</pre>${a.editor ? `<div class="mute small">edited by ${esc(a.editor)}</div>` : ""}</details>`).join("");
-}
+// ATIS now lives inside each airport's card (renderApCard), so there is no separate ATIS pane.
 const letters = new Map();
 let atisInit = false;
 function watched() {
@@ -839,7 +868,7 @@ function afterUpdate(forceHeavy) {
   proximityCheck(); queueCheck();
   renderDetail(); renderEmg(); drawVectors(); drawOverlays(); updateMeUI();
   const now = Date.now();
-  if (forceHeavy || now - lastHeavy > 3000) { lastHeavy = now; renderBusiest(); renderNearest(); if (selectedAp) renderApCard(); }
+  if (forceHeavy || now - lastHeavy > 3000) { lastHeavy = now; renderBusiest(); renderNearest(); renderApList(); if (selectedAp) renderApCard(); }
   // camera follow is handled every frame in animateFrame()
   resolvePending();
 }
@@ -864,15 +893,15 @@ function connect() {
     for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); noteTurn(a); }
     atcData = d.controllers || []; atisData = d.atis || []; atclog = d.atclog || [];
     atisCheck(atisData); ME = findMe();
-    drawAll(); drawAirports(); renderAtc(); renderAtis(); renderAtcLog(); setBadge(d.status);
+    drawAll(); drawAirports(); renderApList(); renderAtcLog(); setBadge(d.status);
     afterUpdate(true);
     emgInit = true;
     seedTrails(); // draw the trails that already exist, from the server's history buffer
   });
   es.addEventListener("aircraft", (e) => applyDelta(JSON.parse(e.data)));
-  es.addEventListener("controllers", (e) => { atcData = JSON.parse(e.data); renderAtc(); drawAirports(); queueCheck(); updateMeUI(); if (selectedAp) renderApCard(); });
+  es.addEventListener("controllers", (e) => { atcData = JSON.parse(e.data); renderApList(); drawAirports(); queueCheck(); updateMeUI(); if (selectedAp) renderApCard(); });
   es.addEventListener("atclog", (e) => { atclog = JSON.parse(e.data); renderAtcLog(); });
-  es.addEventListener("atis", (e) => { atisData = JSON.parse(e.data); atisCheck(atisData); renderAtis(); updateMeUI(); if (selectedAp) renderApCard(); });
+  es.addEventListener("atis", (e) => { atisData = JSON.parse(e.data); atisCheck(atisData); renderApList(); updateMeUI(); if (selectedAp) renderApCard(); });
   es.addEventListener("status", (e) => setBadge(JSON.parse(e.data)));
   es.onerror = () => { $("badge").textContent = "reconnecting"; $("badge").className = "badge off"; };
 }
@@ -1012,7 +1041,7 @@ function bindKeys() {
     const tag = (e.target.tagName || "").toLowerCase(), typing = tag === "input" || tag === "textarea" || tag === "select";
     if (e.key === "Escape") {
       if (typing) { e.target.blur(); return; }
-      if (mode) setMode(mode); else if (selected) deselect();
+      if (mode) setMode(mode); else if (selected) deselect(); else if (selectedAp) closeAirport();
       return;
     }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1049,7 +1078,16 @@ function bindUI() {
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   $("srv").onchange = (e) => { server = e.target.value; selected = null; updateHash(); connect(); };
   ["q", "fe", "fa"].forEach((id) => $(id).addEventListener("input", drawAll));
-  $("onlyAtc").addEventListener("change", drawAirports);
+  // airports: search, filter, and Enter to open the first match
+  $("apQ").addEventListener("input", renderApList);
+  $("apQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $("apList").querySelector("[data-ap]"); if (first) selectAirport(first.dataset.ap, true); } });
+  $("apFilter").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-f]");
+    if (!b) return;
+    apFilter = b.dataset.f; LS.set("apf", apFilter);
+    syncApFilter(); renderApList(); drawAirports();
+  });
+  syncApFilter();
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-cs],[data-ap],[data-fill],[data-act]");
     if (!t) return;
@@ -1057,6 +1095,7 @@ function bindUI() {
     else if (t.dataset.ap) selectAirport(t.dataset.ap, true);
     else if (t.dataset.fill) { $("calName").value = t.dataset.fill; $("calType").value = "airport"; $("calName").focus(); }
     else if (t.dataset.act === "clear") deselect();
+    else if (t.dataset.act === "apclose") closeAirport();
   });
 
   // my aircraft
@@ -1120,7 +1159,7 @@ function bindUI() {
   $("calExpAp").onclick = () => download("airports.json", { bounds: getBounds(), airports: Object.fromEntries(Object.entries(AP).sort().map(([k, v]) => [k, { x: v.x, y: v.y, runways: (v.runways || []).map(normRw) }])) });
   $("calExpWp").onclick = () => download("waypoints.json", { waypoints: Object.fromEntries(Object.entries(WP).sort().map(([k, v]) => [k, { x: v.x, y: v.y }])) });
   $("calClear").onclick = () => { if (confirm("Remove all airports and waypoints stored in this browser?")) { cal.airports = {}; cal.waypoints = {}; LS.set("cal", cal); mergeConfig(); drawAirports(); drawWaypoints(); refreshCal(); } };
-  setInterval(() => { renderAtc(); if (selectedAp) renderApCard(); }, 30000); // refresh "time on position"
+  setInterval(() => { renderApList(); if (selectedAp) renderApCard(); }, 30000); // refresh "time on position"
 }
 
 (async function init() {
