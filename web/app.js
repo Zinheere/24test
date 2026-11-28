@@ -47,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns
+const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace: show assets/airspace.png over the map
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -131,7 +131,17 @@ function buildMap() {
   const overlay = L.imageOverlay("assets/map.png", bounds, { pane: "tilePane" });
   const tiles = TILES ? new L.TiledMap(TILES, bounds) : null;
   (tiles || overlay).addTo(map);
-  mapImage = { overlay, tiles };
+  mapImage = { overlay, tiles, airspace: null };
+  // Airspace overlay: assets/airspace.png is stretched over exactly the same bounds as the map, so it is always the same size and position as the map
+  // (and follows it when the map is moved). It has its own pane above the map and below the trails, and never takes clicks.
+  const spPane = map.createPane("airspace");
+  spPane.style.zIndex = 250; spPane.style.pointerEvents = "none";
+  mapImage.airspace = L.imageOverlay("assets/airspace.png", bounds, { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100, alt: "" });
+  if (st.airspace) mapImage.airspace.addTo(map);
+  // the two pictures should have the same shape; if not, the airspace is stretched to fit the map, so say so once
+  loadImage("assets/airspace.png").then((img) => {
+    if (img && IMG.w && Math.abs(img.naturalWidth / img.naturalHeight - IMG.w / IMG.h) > 0.01) console.warn(`airspace.png is ${img.naturalWidth}x${img.naturalHeight} but map.png is ${IMG.w}x${IMG.h}: the airspace is being stretched to the map's size. Export both at the same aspect ratio.`);
+  });
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
@@ -1137,6 +1147,19 @@ function bindUI() {
   // settings
   bind("setTheme", "theme", "sel", () => { document.documentElement.dataset.theme = st.theme; });
   bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); redrawRcLines(); });
+  // airspace overlay: a switch, an opacity slider (moves live while dragging) and a quick button on the map
+  const syncAirspace = () => {
+    const o = mapImage?.airspace; if (!o) return;
+    o.setOpacity((+st.airspaceOpacity || 0) / 100);
+    if (st.airspace) o.addTo(map); else map.removeLayer(o);
+    $("setAirspace").checked = !!st.airspace; $("btnAirspace").classList.toggle("on", !!st.airspace); $("btnAirspace").setAttribute("aria-pressed", String(!!st.airspace));
+    $("setAirspaceOp").disabled = !st.airspace;
+  };
+  bind("setAirspace", "airspace", "chk", syncAirspace);
+  bind("setAirspaceOp", "airspaceOpacity", "num", syncAirspace);
+  $("setAirspaceOp").addEventListener("input", (e) => mapImage?.airspace?.setOpacity((+e.target.value || 0) / 100));
+  $("btnAirspace").onclick = () => { save("airspace", !st.airspace); syncAirspace(); };
+  syncAirspace();
   bindRightLines(); // right-drag on the map draws a line with headings at both ends
   bind("setLabels", "labels", "sel", drawAll);
   bind("setVec", "vec", "sel", drawVectors);

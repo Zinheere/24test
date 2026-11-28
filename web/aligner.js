@@ -37,7 +37,7 @@
   function set(c) { c.w = clampW(c.w); AL.cur = c; render(); }
   function render() {
     const b = toB(AL.cur), ll_ = toLL(b);
-    AL.img.setBounds(ll_); AL.rect.setBounds(ll_);
+    AL.img.setBounds(ll_); AL.rect.setBounds(ll_); mapImage?.airspace?.setBounds(ll_); // the airspace overlay moves and scales with the map image
     const pts = [[b.yMin, b.xMin], [b.yMin, b.xMax], [b.yMax, b.xMin], [b.yMax, b.xMax]];
     AL.handles.forEach((m, i) => m.setLatLng([-pts[i][0], pts[i][1]]));
     const field = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = String(Math.round(v)); };
@@ -187,7 +187,7 @@
   function exit(saved) {
     if (!AL.on) return;
     const b = getBounds(); // the saved bounds if we just saved, the old ones if we cancelled
-    AL.img.setBounds(toLL(b)); AL.img.setOpacity(1);
+    AL.img.setBounds(toLL(b)); AL.img.setOpacity(1); mapImage?.airspace?.setBounds(toLL(b));
     if (mapImage?.tiles) { map.removeLayer(mapImage.overlay); mapImage.tiles.setBounds(toLL(b)); map.addLayer(mapImage.tiles); } // back to tiles at the final position
     map.removeLayer(AL.layer); AL.layer = null; AL.handles = []; AL.drag = null;
     AL.on = false; mode = null;
