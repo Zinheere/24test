@@ -149,7 +149,7 @@ function buildMap() {
   map.on("zoom", () => zoomVar(map.getZoom()));
   map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
-  const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -6); };
+  const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
   map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); });
   zoomClasses();
   zoomVar(map.getZoom());
