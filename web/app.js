@@ -352,22 +352,19 @@ function visible(a) {
 // (for example "H135" or "Bell 407"); if a helicopter type is drawn as a plane, add its name here.
 const HELI_RE = /\b(?:h-?\d{2,3}[a-z]?|ec-?\d{3}|as-?\d{3}|ah-?\d{1,2}|uh-?\d{1,2}|ch-?\d{2,3}|mh-?\d{1,2}|r-?(?:22|44|66)|s-?(?:70|76|92)|md-?(?:500|520|600|902)|bell|robinson|sikorsky|eurocopter|heli(?:copter)?|chopper)\b/i;
 const isHeli = (type) => HELI_RE.test(String(type || ""));
-// Top-down helicopter, nose pointing north, same 24 x 24 box as the plane. The rotor disc spans 22 units like a plane's wings, so ICON_SPAN_PX still holds.
+// Top-down helicopter, nose pointing north, same 24 x 24 box as the plane. The two-blade rotor spans 22 units like a plane's wings, so ICON_SPAN_PX still holds.
 // The rotor (class "rotor", animated in style.css) turns about the mast at 12,12: fast in the air, slowly on the ground. The marker's HTML is rebuilt on every data update, which would
 // restart a CSS animation from zero, so each rotor starts part-way round, at the angle the wall clock says, and the spin carries on unbroken.
 const ROTOR_AIR_S = 0.32, ROTOR_GND_S = 1.6; // seconds per turn
 function heliSvg(gnd) {
   const T = gnd ? ROTOR_GND_S : ROTOR_AIR_S, delay = (-((Date.now() / 1000) % T)).toFixed(3);
   return '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.6" stroke-linejoin="round" aria-hidden="true">'
-    + '<path d="M7.4 6.4V15.6M16.6 6.4V15.6" fill="none" stroke-width="2.1" stroke-linecap="round"/>' // skids, outline
-    + '<path d="M7.4 6.4V15.6M16.6 6.4V15.6M7.4 8.6H16.6M7.4 13.4H16.6" fill="none" stroke="currentColor" stroke-width="0.9" stroke-linecap="round"/>' // skids and cross tubes
-    + '<path d="M11.2 16.4H12.8L12.5 21.6H11.5Z"/>' // tail boom
-    + '<path d="M9.6 20.4L12 19.6L14.4 20.4V21.8L12 21.2L9.6 21.8Z"/>' // tailplane
-    + '<path d="M12 3.4C14.3 3.4 15.7 5.4 15.7 8V12.4C15.7 14.1 14.6 15.2 13.3 15.7L12.9 17.3H11.1L10.7 15.7C9.4 15.2 8.3 14.1 8.3 12.4V8C8.3 5.4 9.7 3.4 12 3.4Z"/>' // cabin
-    + '<path d="M12 4.7C13.3 4.7 14.1 5.8 14.1 7.1H9.9C9.9 5.8 10.7 4.7 12 4.7Z" fill="#000" fill-opacity="0.4" stroke="none"/>' // windscreen
+    + '<path d="M7.5 7V15M16.5 7V15M7.5 9H16.5M7.5 13H16.5" fill="none" stroke-width="1.5" stroke-linecap="round"/>' // skids and cross tubes
+    + '<path d="M11.2 15H12.8L13.5 22H10.5Z"/>' // tail boom
+    + '<path d="M12 3.5C14.2 3.5 15.2 5.3 15.2 8V12C15.2 14 14.2 15.2 12 16.2C9.8 15.2 8.8 14 8.8 12V8C8.8 5.3 9.8 3.5 12 3.5Z"/>' // cabin
+    + '<path d="M12 4.7C13.2 4.7 14 5.7 14 7H10C10 5.7 10.8 4.7 12 4.7Z" fill="#000" fill-opacity="0.35" stroke="none"/>' // windscreen
     + `<g class="rotor" style="animation-duration:${T}s;animation-delay:${delay}s">`
-    + '<circle cx="12" cy="12" r="10.9" fill-opacity="0.12" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.5" stroke-dasharray="2.2 2.2"/>' // rotor disc
-    + '<path d="M12 1.1L12.95 12H11.05ZM12 22.9L11.05 12H12.95ZM1.1 12L12 11.05V12.95ZM22.9 12L12 12.95V11.05Z" fill-opacity="0.85"/>' // four blades
+    + '<path d="M12 1.1C12.8 1.1 13.5 1.5 13.8 2.2L12.7 11H11.3L10.2 2.2C10.5 1.5 11.2 1.1 12 1.1ZM12 22.9C11.2 22.9 10.5 22.5 10.2 21.8L11.3 13H12.7L13.8 21.8C13.5 22.5 12.8 22.9 12 22.9Z" fill-opacity="0.9"/>' // opposing main rotor blades
     + '<circle cx="12" cy="12" r="1.5"/>' // hub
     + '</g></svg>';
 }
