@@ -181,6 +181,8 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
         <div class="field"><label for="setCallsign">Callsign format</label><select id="setCallsign" data-seg><option value="short">Shortened</option><option value="full">Full (spoken)</option></select><small class="fh">Uses the flight-plan callsign when available; otherwise shows the in-game callsign.</small></div>
         <label class="switch"><span class="sw-text"><b>Airspace overlay</b><small>Draws the airspace picture over the map, as tall as the map and centred, keeping its own proportions.</small></span><input type="checkbox" id="setAirspace"></label>
         <label class="field suf-wrap">Airspace opacity<span class="suf"><input type="range" id="setAirspaceOp" min="5" max="100" step="5" style="width:100%;margin:0"><i></i></span></label>
+        <label class="switch"><span class="sw-text"><b>Show fixes</b><small>Show or hide navigation fixes and their map labels.</small></span><input type="checkbox" id="setFixes"></label>
+        <label class="field suf-wrap">Fix text size<span class="suf"><input type="range" id="setFixTextSize" min="8" max="18" step="1"><i id="fixTextSizeValue">12 px</i></span><small class="fh">Labels stay visible and get smaller as you zoom in.</small></label>
 
         <div class="field"><label for="setLabels">Aircraft labels</label><select id="setLabels" data-seg><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></div>
         <div class="field"><label for="setLabelSize">Label size</label><select id="setLabelSize" data-seg><option value="0.85">Small</option><option value="1">Normal</option><option value="1.25">Large</option></select></div>

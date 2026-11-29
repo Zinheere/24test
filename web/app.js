@@ -71,7 +71,7 @@ setTimeout(bootDone, 12000);
 
 // ---------- settings ----------
 const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", callsign: "short", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map and its opacity
-Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true }); // iconSize / labelSize: multipliers for plane icons and tags; ground: show aircraft on the ground; tagKeep: remember dragged tag positions
+Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true, fixes: true, fixTextSize: 12 }); // iconSize / labelSize: multipliers for plane icons and tags; fixes: show navigation fixes; fixTextSize: base fix-label size in px
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -315,7 +315,11 @@ function buildMap() {
   map.on("click", (e) => mapClick(e.latlng));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
-  const zoomVar = (z) => { $("map").style.setProperty("--zs", String(Math.pow(2, z))); };
+  const zoomVar = (z) => {
+    const zoom = z ?? map.getZoom();
+    $("map").style.setProperty("--zs", String(Math.pow(2, zoom)));
+    applyFixTextSize(st.fixTextSize, zoom);
+  };
   map.on("zoom", () => zoomVar(map.getZoom()));
   map.on("zoomanim", (e) => { zoomVar(e.zoom); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // animated zoom: size for where the zoom is heading (and re-aim the leader lines at the plane's new size)
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
@@ -453,6 +457,14 @@ function applyScales() {
   const m = $("map"); if (!m) return;
   m.style.setProperty("--is", String(+st.iconSize || 1)); m.style.setProperty("--lbs", String(+st.labelSize || 1));
   for (const cs of tagOff.keys()) layoutTagLine(cs);
+}
+function applyFixTextSize(size = st.fixTextSize, zoom = map?.getZoom() ?? 0) {
+  const value = Number(size), base = Math.min(18, Math.max(8, Number.isFinite(value) ? value : 12));
+  const z = Number.isFinite(Number(zoom)) ? Number(zoom) : 0;
+  const scale = Math.max(0.6, 1 - Math.max(0, z + 4) * 0.04);
+  $("map")?.style.setProperty("--wpl-size", `${Math.max(7, base * scale)}px`);
+  const readout = $("fixTextSizeValue");
+  if (readout) readout.textContent = `${Math.round(base)} px`;
 }
 // where the leader line ends: the point of the tag's box nearest the icon's centre, or null when the centre is inside the box (no line needed)
 function tagLineEnd(to) {
@@ -887,6 +899,7 @@ function drawAirports() {
 }
 function drawWaypoints() {
   wpLayer.clearLayers();
+  if (!st.fixes) return;
   for (const [n, v] of Object.entries(WP))
     L.marker(ll(v), { interactive: false, icon: L.divIcon({ className: "", iconSize: [8, 8], iconAnchor: [4, 4], html: `<div class="wp"></div><span class="wpl">${esc(n)}</span>` }) }).addTo(wpLayer);
 }
@@ -1525,6 +1538,10 @@ function bindUI() {
   bind("setLabelSize", "labelSize", "sel", applyScales);
   bind("setIconSize", "iconSize", "sel", applyScales);
   applyScales();
+  bind("setFixes", "fixes", "chk", drawWaypoints);
+  bind("setFixTextSize", "fixTextSize", "num", applyFixTextSize);
+  $("setFixTextSize").addEventListener("input", (e) => applyFixTextSize(+e.target.value));
+  applyFixTextSize();
   bind("setGround", "ground", "chk", drawAll);
   bind("setTagKeep", "tagKeep", "chk", () => { if (st.tagKeep) persistTags(); else LS.set("tags", null); });
   bind("setVec", "vec", "sel", drawVectors);
