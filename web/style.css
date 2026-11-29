@@ -173,7 +173,8 @@ section[data-pane] { animation:fade .16s ease-out; }
    The line is drawn from the icon to the nearest point of the tag. Double-click a tag to put it back. */
 .lb.moved { left:calc(9px + var(--dx, 0px)); top:calc(9px + var(--dy, 0px)); transition:none; }
 .lbline { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
-.lbline line { stroke:#fff; stroke-width:1.5; stroke-linecap:round; filter:drop-shadow(0 0 1px rgba(0,0,0,.6)); } /* white in both themes: it is drawn over the map, which is dark blue either way */
+.lbline line { stroke:#fff; stroke-opacity:.72; stroke-width:1.5; stroke-linecap:round; filter:drop-shadow(0 0 1px rgba(0,0,0,.25)); } /* white in both themes (it is drawn over the map, which is dark blue either way), and as see-through as the tag: .72 dark, .85 light */
+[data-theme="light"] .lbline line { stroke-opacity:.85; }
 .tagdrag, .tagdrag * { cursor:grabbing !important; }
 [data-theme="light"] .lb { color:#111; background:rgba(255,255,255,.85); border-color:rgba(0,0,0,.08); } [data-theme="light"] .lb i { color:#333; }
 @keyframes p { 50% { opacity:.35; } }
