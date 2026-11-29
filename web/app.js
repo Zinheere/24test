@@ -96,13 +96,22 @@ function altColor(ft) {
 }
 
 // ---------- airport / waypoint data ----------
-let baseAP = {}, baseWP = {}, cfgBounds = null, AP = {}, WP = {};
+let baseAP = {}, baseWP = {}, cfgBounds = null, AP = {}, APINFO = {}, WP = {};
 const cal = LS.get("cal", { airports: {}, waypoints: {} });
 const okPt = (v) => v && isNum(v.x) && isNum(v.y);
 function mergeConfig() {
-  AP = {}; WP = {};
-  for (const src of [baseAP, cal.airports]) for (const [k, v] of Object.entries(src)) if (okPt(v)) AP[k.toUpperCase()] = v;
+  AP = {}; APINFO = {}; WP = {};
+  for (const src of [baseAP, cal.airports]) for (const [k, v] of Object.entries(src)) {
+    const key = k.toUpperCase(), previous = APINFO[key] || {}, merged = { ...previous, ...v };
+    if (!v.runways?.length && previous.runways?.length) merged.runways = previous.runways;
+    APINFO[key] = merged;
+    if (okPt(merged)) AP[key] = merged;
+  }
   for (const src of [baseWP, cal.waypoints]) for (const [k, v] of Object.entries(src)) if (okPt(v)) WP[k.toUpperCase()] = v;
+}
+function stationLabel(icao, position) {
+  const frequency = APINFO[up(icao)]?.stations?.[position];
+  return `<b>${esc(position)}</b>${frequency ? ` <span class="mute small">${esc(frequency)}</span>` : ""}`;
 }
 async function loadConfig() {
   try { const j = await (await fetch("airports.json", { cache: "no-store" })).json(); baseAP = j.airports || {}; cfgBounds = j.bounds || null; } catch { /* optional file */ }
@@ -767,18 +776,24 @@ function recordLanding(a, previous, now = Date.now()) {
 }
 
 // Turn rate of each aircraft, worked out from how its heading changes between updates, so the vectors can curve when it turns.
-const TURN_MAX = 8;   // deg/s: anything faster is noise (a standard-rate turn is 3 deg/s)
+const TURN_MAX = 8;   // deg/s: clamp implausible heading jumps
 const TURN_MIN = 0.4; // deg/s: slower than this is heading rounding, so the vector stays straight
+const TURN_SAMPLE_MIN_S = 0.5, TURN_STALE_MS = 10000, TURN_RESPONSE_S = 0.9;
 const turns = new Map(); // callsign -> { h: heading, t: when it was taken, rate: smoothed deg/s, positive = turning right }
 function noteTurn(a) {
-  const now = Date.now(), h = Number(a.heading) || 0, p = turns.get(a.callsign);
-  if (!p || now - p.t > 15000) { turns.set(a.callsign, { h, t: now, rate: 0 }); return; }
+  const now = Date.now(), h = Number(a.heading), p = turns.get(a.callsign);
+  if (!Number.isFinite(h)) return;
+  if (!p || now - p.t > TURN_STALE_MS) { turns.set(a.callsign, { h, t: now, rate: 0 }); return; }
   const dt = (now - p.t) / 1000;
-  if (dt < 1.5) return; // too soon to tell a turn from rounding: keep the older sample
+  if (dt < TURN_SAMPLE_MIN_S) return; // too soon to distinguish a turn from heading rounding
   const dh = ((h - p.h + 540) % 360) - 180; // shortest way round, -180..180
-  p.rate = p.rate * 0.5 + (dh / dt) * 0.5; p.h = h; p.t = now;
+  const measured = Math.max(-TURN_MAX, Math.min(TURN_MAX, dh / dt));
+  const alpha = 1 - Math.exp(-dt / TURN_RESPONSE_S);
+  p.rate += (measured - p.rate) * alpha;
+  p.h = h; p.t = now;
 }
-// speed vectors: where the aircraft will be in 60 s at its current ground speed, heading and turn rate
+// Speed vectors project the aircraft's current ground speed and heading for one minute.
+const VECTOR_SECONDS = 60, TURN_STEP_RAD = 4 * Math.PI / 180;
 
 function drawVectors() {
   vecLayer.clearLayers();
@@ -789,9 +804,11 @@ function drawVectors() {
   for (const a of targets) {
     if (!a.position || a.isOnGround === true) continue;
     const v = gsOf(a) * GAME_KT_TO_STUDS_S, r = Math.max(-TURN_MAX, Math.min(TURN_MAX, turns.get(a.callsign)?.rate || 0));
-    const turning = st.turnVec && Math.abs(r) >= TURN_MIN, n = turning ? 30 : 1, dt = 60 / n, w = (turning ? r : 0) * Math.PI / 180; // w: turn rate in rad/s, positive = right; straight when the setting is off
-    let h = (Number(a.heading) || 0) * Math.PI / 180, x = a.position.x, y = a.position.y;
-    const line = [ll(a.position)];
+    const turning = st.turnVec && Math.abs(r) >= TURN_MIN, w = (turning ? r : 0) * Math.PI / 180;
+    const n = turning ? Math.max(30, Math.ceil(Math.abs(w) * VECTOR_SECONDS / TURN_STEP_RAD)) : 1, dt = VECTOR_SECONDS / n;
+    const markerPos = markers.get(a.callsign)?.getLatLng();
+    let h = (Number(a.heading) || 0) * Math.PI / 180, x = markerPos?.lng ?? a.position.x, y = markerPos ? -markerPos.lat : a.position.y;
+    const line = [ll({ x, y })];
     for (let i = 0; i < n; i++) { // follow the turn: each step flies at the heading half-way through the step, so the length matches the straight vector
       const hm = h + w * dt / 2;
       x += Math.sin(hm) * v * dt; y -= Math.cos(hm) * v * dt; h += w * dt;
@@ -939,7 +956,7 @@ function proximityCheck() {
 function queueCheck() {
   const q = myQueue(), key = q.map((x) => `${x.airport}${x.position}${x.pos}`).join();
   if (key !== lastQueue) {
-    if (q.length && lastQueue !== null) toast(q.map((x) => `You are <b>#${x.pos}</b> in the ${esc(x.position)} queue at ${esc(x.airport)}`).join("<br>"));
+    if (q.length && lastQueue !== null) toast(q.map((x) => `You are <b>#${x.pos}</b> in the ${stationLabel(x.airport, x.position)} queue at ${esc(x.airport)}`).join("<br>"));
     lastQueue = key;
   }
 }
@@ -952,7 +969,7 @@ function meHtml() {
     if (e) items.push(`<b>${esc(up(fp.arriving))}</b> ${U.dist(e.d)} @ ${pad3(e.brg)}°` + (e.ete != null ? ` · ETE <b>${fmtDur(e.ete)}</b> · ETA <b>${fmtZ(Date.now() + e.ete * 1000)}</b>` : ""));
     else items.push(`${esc(up(fp.departing))} → ${esc(up(fp.arriving))} <span class="mute">(arrival not placed yet)</span>`);
   } else items.push('<span class="mute">no flight plan</span>');
-  for (const q of myQueue()) items.push(`Queue <b>#${q.pos}</b> ${esc(q.position)} ${esc(q.airport)}`);
+  for (const q of myQueue()) items.push(`Queue <b>#${q.pos}</b> ${stationLabel(q.airport, q.position)} ${esc(q.airport)}`);
   for (const ap of fp ? [up(fp.departing), up(fp.arriving)] : []) { const t = atisData.find((x) => x.airport === ap); if (t) items.push(`ATIS ${esc(ap)} <b>${esc(t.letter)}</b>`); }
   for (const p of proxNow) items.push(`<span class="bad">⚠ ${esc(p.cs)} ${U.dist(p.d)} · ${U.alt(p.dv)}</span>`);
   return `<div class="big">${esc(dc(a))} <span class="mute" style="font-weight:400">${esc(a.aircraftType || "")}</span></div><div class="items">${items.map((i) => `<span>${i}</span>`).join("")}</div>`;
@@ -969,7 +986,7 @@ function updateMeUI() {
   renderFp();
 }
 // Flight tab: who is on ATC and what the ATIS says at your departure, arrival and any airports named in your route, plus any Centre (en route) controllers online.
-// (The 24data feed carries positions and holders, not radio frequencies, so none are shown.)
+// ATC holders come from the feed; station frequencies come from airport metadata.
 function renderFlightAtc() {
   const el = $("fpAtc"), fp = ME?.fp;
   if (!fp) { el.className = "mute"; el.textContent = ME ? "No flight plan received yet." : "Needs your aircraft and a flight plan."; return; }
@@ -979,7 +996,7 @@ function renderFlightAtc() {
   const shown = new Set(stops.map(([, i]) => i));
   const posRow = (p) => {
     const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
-    return `<div class="row"><span><b>${esc(p.position)}</b></span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
+    return `<div class="row"><span>${stationLabel(p.airport, p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
   };
   let h = stops.map(([tag, icao]) => {
     const ctl = atcData.filter((p) => p.airport === icao).sort(byPos), atis = atisData.find((a) => a.airport === icao);
@@ -988,7 +1005,7 @@ function renderFlightAtc() {
       + (atis ? `<details><summary>ATIS ${esc(atis.letter)}</summary><pre>${esc((atis.lines || []).join("\n"))}</pre></details>` : "") + "</div>";
   }).join("");
   const ctr = atcData.filter((p) => p.position === "CTR" && p.holder && !shown.has(p.airport));
-  if (ctr.length) h += `<div class="card fpa"><b>Centre (en route) online</b><div class="ctr">${ctr.map((p) => `<div class="row"><span><a class="lnk" data-ap="${esc(p.airport)}">${esc(p.airport)}</a> CTR</span><span>${esc(p.holder)}</span></div>`).join("")}</div></div>`;
+  if (ctr.length) h += `<div class="card fpa"><b>Centre (en route) online</b><div class="ctr">${ctr.map((p) => `<div class="row"><span><a class="lnk" data-ap="${esc(p.airport)}">${esc(p.airport)}</a> ${stationLabel(p.airport, p.position)}</span><span>${esc(p.holder)}</span></div>`).join("")}</div></div>`;
   el.className = ""; el.innerHTML = h;
 }
 function renderFp() {
@@ -1122,12 +1139,13 @@ function renderApCard() {
   const el = $("apCard"), icao = selectedAp;
   el.hidden = !icao;
   if (!icao) { el.innerHTML = ""; return; }
-  const ap = AP[icao], atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byPos);
-  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${ap ? "" : ' <span class="mute small">not placed on the map</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close (Esc)" aria-label="Close airport">✕</button></div>`;
+  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byPos);
+  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">not placed on the map</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close (Esc)" aria-label="Close airport">✕</button></div>`;
+  if (stations.length) h += `<div class="mute small">Radio: ${stations.map((position) => stationLabel(icao, position)).join(" · ")}</div>`;
   if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }
   h += "<hr>" + (ctl.length ? ctl.map((p) => {
     const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
-    return `<div class="row"><span><b>${esc(p.position)}</b></span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
+    return `<div class="row"><span>${stationLabel(p.airport, p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
   }).join("") : '<span class="mute">No ATC positions listed</span>');
   h += "<hr>" + (atis ? `<details open><summary><b>ATIS ${esc(atis.letter)}</b></summary><pre>${esc((atis.lines || []).join("\n"))}</pre></details>` : '<span class="mute">No ATIS</span>');
   const w = windInfo(icao, atis);
@@ -1164,21 +1182,22 @@ function renderApList() {
   if (!el) return;
   const fp = ME?.fp, dep = fp ? up(fp.departing) : "", arr = fp ? up(fp.arriving) : "";
   const q = $("apQ").value.trim().toLowerCase();
-  const keys = new Set([...Object.keys(AP), ...atcData.map((p) => p.airport), ...atisData.map((a) => a.airport), dep, arr]);
+  const metadataKeys = Object.keys(APINFO).filter((icao) => APINFO[icao].name || APINFO[icao].iata || Object.keys(APINFO[icao].stations || {}).length);
+  const keys = new Set([...Object.keys(AP), ...metadataKeys, ...atcData.map((p) => p.airport), ...atisData.map((a) => a.airport), dep, arr]);
   keys.delete(""); keys.delete("N/A");
   let rows = [...keys].map((icao) => {
     const ap = AP[icao];
-    return { icao, ap, ctl: atcData.filter((p) => p.airport === icao).sort(byPos), s: staffState(icao), atis: atisData.find((a) => a.airport === icao), e: ME?.position && ap ? etaTo(ME, ap) : null, tag: icao === dep ? "DEP" : icao === arr ? "ARR" : "" };
+    return { icao, ap, info: APINFO[icao], ctl: atcData.filter((p) => p.airport === icao).sort(byPos), s: staffState(icao), atis: atisData.find((a) => a.airport === icao), e: ME?.position && ap ? etaTo(ME, ap) : null, tag: icao === dep ? "DEP" : icao === arr ? "ARR" : "" };
   });
   const total = rows.length;
   rows = rows.filter((r) => (apFilter !== "atc" || r.s !== "off") && (apFilter !== "route" || r.tag)
-    && (!q || r.icao.toLowerCase().includes(q) || r.ctl.some((p) => String(p.holder || "").toLowerCase().includes(q))));
+    && (!q || r.icao.toLowerCase().includes(q) || String(r.info?.name || "").toLowerCase().includes(q) || String(r.info?.iata || "").toLowerCase().includes(q) || r.ctl.some((p) => String(p.holder || "").toLowerCase().includes(q))));
   const rank = { tw: 0, gn: 1, off: 2 };
   // your departure and arrival first, then airports with ATC (tower before partial), then nearest to you, then A-Z
   rows.sort((x, y) => (!!y.tag - !!x.tag) || (x.tag < y.tag ? 1 : x.tag > y.tag ? -1 : 0) || rank[x.s] - rank[y.s] || ((x.e?.d ?? Infinity) - (y.e?.d ?? Infinity)) || x.icao.localeCompare(y.icao));
-  const chip = (p) => `<span class="chip${p.holder ? (p.position === "TWR" ? " tw" : " gn") : ""}">${esc(p.position)}${p.holder ? " " + esc(p.holder) : ""}</span>`;
+  const chip = (p) => `<span class="chip${p.holder ? (p.position === "TWR" ? " tw" : " gn") : ""}">${stationLabel(p.airport, p.position)}${p.holder ? " " + esc(p.holder) : ""}</span>`;
   let out = rows.map((r) => `<button type="button" class="aprow${r.icao === selectedAp ? " sel" : ""}" data-ap="${esc(r.icao)}">`
-    + `<span class="apmain"><i class="d ${r.s}"></i><b class="icao">${esc(r.icao)}</b>${r.tag ? `<span class="tag">${r.tag}</span>` : ""}<span class="grow"></span>`
+    + `<span class="apmain"><i class="d ${r.s}"></i><b class="icao">${esc(r.icao)}</b>${r.info?.name ? `<span class="small mute">${esc(r.info.name)}</span>` : ""}${r.tag ? `<span class="tag">${r.tag}</span>` : ""}<span class="grow"></span>`
     + `<span class="small mute">${r.atis ? `ATIS <b>${esc(r.atis.letter)}</b>` : ""}${r.atis && r.e ? " · " : ""}${r.e ? `${pad3(r.e.brg)}° ${U.dist(r.e.d)}` : ""}</span></span>`
     + `<span class="chips">${r.ctl.length ? r.ctl.map(chip).join("") : '<span class="mute small">No ATC</span>'}</span></button>`).join("");
   if (!rows.length) {
@@ -1193,7 +1212,7 @@ function renderAtcLog() {
   el.className = "";
   el.innerHTML = [...atclog].reverse().slice(0, 15).map((l) => {
     const what = l.holder && !l.prev ? `${esc(l.holder)} took over` : !l.holder && l.prev ? `${esc(l.prev)} left` : `${esc(l.prev)} → ${esc(l.holder)}`;
-    return `<div class="small"><span class="mute">${fmtZ(l.t)}</span> ${esc(l.airport)} ${esc(l.position)}: ${what}</div>`;
+    return `<div class="small"><span class="mute">${fmtZ(l.t)}</span> ${esc(l.airport)} ${stationLabel(l.airport, l.position)}: ${what}</div>`;
   }).join("");
 }
 // ATIS now lives inside each airport's card (renderApCard), so there is no separate ATIS pane.
@@ -1542,7 +1561,7 @@ function bindUI() {
   $("btnCal").onclick = () => setMode("place");
   $("calType").onchange = () => { $("calRwLbl").hidden = $("calType").value !== "airport"; };
   $("calHere").onclick = () => { if (!ME?.position) { $("calStatus").textContent = "Your aircraft is not visible yet."; return; } placeEntity(ME.position); };
-  $("calExpAp").onclick = () => download("airports.json", { bounds: getBounds(), airports: Object.fromEntries(Object.entries(AP).sort().map(([k, v]) => [k, { x: v.x, y: v.y, runways: (v.runways || []).map(normRw) }])) });
+  $("calExpAp").onclick = () => download("airports.json", { bounds: getBounds(), airports: Object.fromEntries(Object.entries(AP).sort().map(([k, v]) => [k, { ...APINFO[k], x: v.x, y: v.y, runways: (v.runways || []).map(normRw) }])) });
   $("calExpWp").onclick = () => download("waypoints.json", { waypoints: Object.fromEntries(Object.entries(WP).sort().map(([k, v]) => [k, { x: v.x, y: v.y }])) });
   $("calClear").onclick = () => { if (confirm("Remove all airports and waypoints stored in this browser?")) { cal.airports = {}; cal.waypoints = {}; LS.set("cal", cal); mergeConfig(); drawAirports(); drawWaypoints(); refreshCal(); } };
   setInterval(() => { renderApList(); if (selectedAp) renderApCard(); }, 30000); // refresh "time on position"
