@@ -133,33 +133,6 @@ const fitAirspace = (b) => {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const AIR_TXT_Z = -4, AIR_TXT_K = 0.8, AIR_TXT_BASE = 0.5, AIR_TXT_MIN = 0.015;
 const airTextScale = (z) => Math.max(AIR_TXT_MIN, Math.min(AIR_TXT_BASE, AIR_TXT_BASE * Math.pow(2, -AIR_TXT_K * (z - AIR_TXT_Z))));
-// The lines get thinner the same way: --ls (set on #map in buildMap) multiplies each line's own width (style.css). Drawn at 32 units a line is about 2 px wide at the
-// whole-map zoom (AIR_LINE_Z) and would be 30+ px wide zoomed right in. AIR_LINE_K > 1 makes them slowly thinner on screen as you zoom in; AIR_LINE_MINPX stops them vanishing.
-const AIR_LINE_Z = -4, AIR_LINE_K = 1.1, AIR_LINE_BASE = 32, AIR_LINE_MINPX = 0.8;
-const airLineScale = (z) => Math.max(AIR_LINE_MINPX / (Math.pow(2, z) * AIR_LINE_BASE), Math.min(1, Math.pow(2, -AIR_LINE_K * (z - AIR_LINE_Z))));
-// Names and frequencies sit in small groups along the boundary lines (a name with its frequencies beside it). Scaling each text about its own centre would pull a group
-// apart, so texts that touch (same angle, close together) share one scaling point instead: the group keeps its layout and just gets smaller. This returns that point for each
-// text, in the coordinates of the parent of the <text> (the text's own rotate() is undone by rotating its box into the parent's space first).
-function airTextOrigins(texts) {
-  const info = texts.map((t) => {
-    const rot = /rotate\(\s*(-?[\d.]+(?:e[+-]?\d+)?)/i.exec(t.getAttribute("transform") || "");
-    const a = rot ? +rot[1] : 0, r = (a * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
-    const fs = +(/font-size:\s*([\d.]+)/.exec(t.getAttribute("style") || "") || [0, 192])[1];
-    const x = +t.getAttribute("x") || 0, y = +t.getAttribute("y") || 0;
-    let w = 0; for (const c of t.textContent.trim()) w += /\d/.test(c) ? 0.56 : c === "." ? 0.28 : 0.72; // rough width of bold Arial, good enough to tell what touches what
-    const pts = [[x, y - fs * 0.72], [x + w * fs, y - fs * 0.72], [x + w * fs, y + fs * 0.2], [x, y + fs * 0.2]].map(([px, py]) => [px * cos - py * sin, px * sin + py * cos]);
-    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    return { a, margin: fs * 1.8, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
-  });
-  const parent = info.map((_, i) => i), find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) {
-    const p = info[i], q = info[j], m = Math.min(p.margin, q.margin);
-    if (Math.abs(p.a - q.a) < 3 && p.box[0] - m < q.box[2] && q.box[0] - m < p.box[2] && p.box[1] - m < q.box[3] && q.box[1] - m < p.box[3]) parent[find(i)] = find(j);
-  }
-  const union = new Map();
-  info.forEach((p, i) => { const k = find(i), u = union.get(k); union.set(k, u ? [Math.min(u[0], p.box[0]), Math.min(u[1], p.box[1]), Math.max(u[2], p.box[2]), Math.max(u[3], p.box[3])] : p.box.slice()); });
-  return info.map((_, i) => { const u = union.get(find(i)); return [(u[0] + u[2]) / 2, (u[1] + u[3]) / 2]; });
-}
 async function loadAirspaceSvg(target) {
   try {
     const res = await fetch("assets/airspace.svg", { cache: "no-cache" });
@@ -167,18 +140,7 @@ async function loadAirspaceSvg(target) {
     const src = new DOMParser().parseFromString(await res.text(), "image/svg+xml").documentElement;
     const vb = (src.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
     if (src.nodeName !== "svg" || vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) return false;
-    // lines: remember each one's own width in --bw, which style.css multiplies by --ls (text has stroke-width 0 and is skipped)
-    src.querySelectorAll("*").forEach((el) => {
-      if (el.closest("text")) return;
-      const m = /stroke-width:\s*([\d.]+)/.exec(el.getAttribute("style") || "") || /^([\d.]+)$/.exec(el.getAttribute("stroke-width") || "");
-      if (m && +m[1] > 0) el.setAttribute("style", (el.getAttribute("style") || "") + `;--bw:${m[1]}`);
-    });
-    const texts = [...src.querySelectorAll("text")], origins = airTextOrigins(texts);
-    texts.forEach((t, i) => {
-      const g = src.ownerDocument.createElementNS(SVG_NS, "g");
-      g.setAttribute("class", "air-t"); g.setAttribute("style", `transform-origin:${origins[i][0].toFixed(1)}px ${origins[i][1].toFixed(1)}px`);
-      t.replaceWith(g); g.appendChild(t);
-    });
+    src.querySelectorAll("text").forEach((t) => { const g = src.ownerDocument.createElementNS(SVG_NS, "g"); g.setAttribute("class", "air-t"); t.replaceWith(g); g.appendChild(t); });
     target.setAttribute("viewBox", vb.join(" "));
     for (const n of [...src.childNodes]) target.appendChild(document.importNode(n, true));
     AIR.w = vb[2]; AIR.h = vb[3];
@@ -243,7 +205,7 @@ function buildMap() {
   map.on("click", (e) => mapClick(e.latlng));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
-  const zoomVar = (z) => { const s = $("map").style; s.setProperty("--zs", String(Math.pow(2, z))); s.setProperty("--ts", String(airTextScale(z))); s.setProperty("--ls", String(airLineScale(z))); }; // --ts / --ls = scale for the airspace names and frequencies / lines (see airTextScale, airLineScale)
+  const zoomVar = (z) => { const s = $("map").style; s.setProperty("--zs", String(Math.pow(2, z))); s.setProperty("--ts", String(airTextScale(z))); }; // --ts = scale for the airspace names and frequencies (see airTextScale)
   map.on("zoom", () => zoomVar(map.getZoom()));
   map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
