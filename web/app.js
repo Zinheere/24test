@@ -133,6 +133,39 @@ const fitAirspace = (b) => {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const AIR_TXT_Z = -4, AIR_TXT_K = 0.8, AIR_TXT_BASE = 0.5, AIR_TXT_MIN = 0.015;
 const airTextScale = (z) => Math.max(AIR_TXT_MIN, Math.min(AIR_TXT_BASE, AIR_TXT_BASE * Math.pow(2, -AIR_TXT_K * (z - AIR_TXT_Z))));
+// Names and frequencies that sit together (a name with its frequencies beside and under it) are put in ONE <g class="air-t"> and scaled as a block about its centre, so shrinking
+// them keeps the gaps between them in proportion. Scaling each one about its own centre made the gaps grow as the text got smaller. Texts are grouped by how close their
+// centres are (AIR_TXT_CLUSTER svg units); the centre is worked out from x, y, the rotation and a width estimate, so it needs no layout and works while the overlay is hidden.
+// AIR_TXT_FONT is the font size drawn in the svg. Below AIR_TXT_MIN_PX on screen the text is taken off (.air-tiny in style.css) instead of drawing unreadable specks.
+const AIR_TXT_FONT = 192, AIR_TXT_MIN_PX = 7, AIR_TXT_CLUSTER = 1300;
+function groupAirText(root) {
+  const doc = root.ownerDocument, items = [];
+  root.querySelectorAll("text").forEach((t) => {
+    const fs = parseFloat(/font-size:\s*([\d.]+)/.exec(t.getAttribute("style") || "")?.[1]) || AIR_TXT_FONT;
+    const a = ((parseFloat(/rotate\(\s*(-?[\d.]+)/.exec(t.getAttribute("transform") || "")?.[1]) || 0) * Math.PI) / 180;
+    let w = 0; for (const ch of t.textContent.trim()) w += /\d/.test(ch) ? 0.556 : ch === "." ? 0.278 : 0.72; // rough Arial Bold advance widths
+    const x = (parseFloat(t.getAttribute("x")) || 0) + (w * fs) / 2, y = (parseFloat(t.getAttribute("y")) || 0) - fs * 0.36;
+    items.push({ t, cx: x * Math.cos(a) - y * Math.sin(a), cy: x * Math.sin(a) + y * Math.cos(a) });
+  });
+  const groups = [];
+  for (const it of items) {
+    let best = null, bd = AIR_TXT_CLUSTER;
+    for (const g of groups) { const d = Math.hypot(it.cx - g.cx, it.cy - g.cy); if (d < bd) { bd = d; best = g; } }
+    if (!best) groups.push((best = { cx: it.cx, cy: it.cy, items: [] }));
+    best.items.push(it);
+    best.cx = best.items.reduce((s, i) => s + i.cx, 0) / best.items.length; best.cy = best.items.reduce((s, i) => s + i.cy, 0) / best.items.length;
+  }
+  for (const grp of groups) {
+    const g = doc.createElementNS(SVG_NS, "g"); g.setAttribute("class", "air-t");
+    grp.items[0].t.replaceWith(g);
+    grp.items.forEach((i) => g.appendChild(i.t));
+  }
+}
+// Airspace line width. The svg draws its lines 32 units wide, which is about 100 studs: fine when the whole map is in view and far too fat once you zoom in. So the width is the
+// smaller of that and a screen width (AIR_LINE_FAR_PX px when zoomed out to about the whole map) that shrinks by 2^-AIR_LINE_K per zoom level, never under AIR_LINE_MIN_PX.
+// Returns svg units; pxu = screen pixels per svg unit. style.css applies it as --lw.
+const AIR_LINE_UNITS = 32, AIR_LINE_FAR_PX = 3, AIR_LINE_K = 0.4, AIR_LINE_MIN_PX = 1;
+const airLineUnits = (z, pxu) => Math.max(AIR_LINE_MIN_PX, Math.min(AIR_LINE_UNITS * pxu, AIR_LINE_FAR_PX * Math.pow(2, -AIR_LINE_K * Math.max(0, z - AIR_TXT_Z)))) / pxu;
 async function loadAirspaceSvg(target) {
   try {
     const res = await fetch("assets/airspace.svg", { cache: "no-cache" });
@@ -140,7 +173,7 @@ async function loadAirspaceSvg(target) {
     const src = new DOMParser().parseFromString(await res.text(), "image/svg+xml").documentElement;
     const vb = (src.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
     if (src.nodeName !== "svg" || vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) return false;
-    src.querySelectorAll("text").forEach((t) => { const g = src.ownerDocument.createElementNS(SVG_NS, "g"); g.setAttribute("class", "air-t"); t.replaceWith(g); g.appendChild(t); });
+    groupAirText(src);
     target.setAttribute("viewBox", vb.join(" "));
     for (const n of [...src.childNodes]) target.appendChild(document.importNode(n, true));
     AIR.w = vb[2]; AIR.h = vb[3];
@@ -191,7 +224,7 @@ function buildMap() {
   airSvg.setAttribute("preserveAspectRatio", "none");
   mapImage.airspace = L.svgOverlay(airSvg, bounds, { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100 });
   if (st.airspace) mapImage.airspace.addTo(map);
-  loadAirspaceSvg(airSvg).then((ok) => { if (ok) mapImage.airspace.setBounds(fitAirspace(bounds)); });
+  loadAirspaceSvg(airSvg).then((ok) => { if (ok) { mapImage.airspace.setBounds(fitAirspace(bounds)); zoomVar(map.getZoom()); } }); // zoomVar again: line width and name size depend on the picture's final bounds
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
@@ -205,7 +238,17 @@ function buildMap() {
   map.on("click", (e) => mapClick(e.latlng));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
-  const zoomVar = (z) => { const s = $("map").style; s.setProperty("--zs", String(Math.pow(2, z))); s.setProperty("--ts", String(airTextScale(z))); }; // --ts = scale for the airspace names and frequencies (see airTextScale)
+  const zoomVar = (z) => {
+    const m = $("map"), s = m.style, ts = airTextScale(z);
+    s.setProperty("--zs", String(Math.pow(2, z)));
+    s.setProperty("--ts", String(ts)); // --ts = scale for the airspace names and frequencies (see airTextScale)
+    // Airspace: screen pixels per svg unit = studs per svg unit (from the overlay's own bounds, so it stays right whatever shape the picture is) x screen pixels per stud.
+    const ab = mapImage?.airspace?.getBounds?.(), pxu = AIR.w && ab ? ((ab.getEast() - ab.getWest()) / AIR.w) * Math.pow(2, z) : 0;
+    if (pxu > 0) {
+      s.setProperty("--lw", String(airLineUnits(z, pxu))); // --lw = airspace line width in svg units: thinner on screen the further you zoom in (see airLineUnits)
+      m.classList.toggle("air-tiny", AIR_TXT_FONT * ts * pxu < AIR_TXT_MIN_PX); // air-tiny: names and frequencies that would be too small to read are taken off
+    }
+  };
   map.on("zoom", () => zoomVar(map.getZoom()));
   map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
