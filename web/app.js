@@ -423,7 +423,7 @@ function drawOne(a) {
 // Drag a tag and it stays where you put it relative to its aircraft: tagOff holds, per callsign, the tag's top left corner in screen pixels from the icon's centre (dx, dy) and its last
 // measured size (w, h). acIcon() writes it into the marker (class "moved", style.css), a leader line is drawn from the icon to the tag, and because the tag lives inside the marker it
 // follows the aircraft on every frame. The marker's HTML is rebuilt on every data update, so the drag itself is tracked here on window, not on the tag element.
-// Double-click a tag to put it back. Dragged positions are kept in this browser while Settings → Display → "Remember moved labels" is on (persistTags), otherwise until the page is reloaded.
+// Right-click a tag to put it back. Dragged positions are kept in this browser while Settings → Display → "Remember moved labels" is on (persistTags), otherwise until the page is reloaded.
 const tagOff = new Map();
 function persistTags() {
   if (!st.tagKeep) return;
@@ -507,9 +507,9 @@ function bindTagDrag() {
   };
   window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
   box.addEventListener("click", (e) => { if (moved && onTag(e)) e.stopPropagation(); }, true);
-  box.addEventListener("dblclick", (e) => { // put the tag back (and don't zoom the map)
+  box.addEventListener("contextmenu", (e) => { // right-click a tag to put it back (and don't open the browser's menu)
     const lb = onTag(e); if (!lb) return;
-    e.stopPropagation(); tagOff.delete(lb.dataset.cs); applyTag(lb.dataset.cs); persistTags();
+    e.preventDefault(); e.stopPropagation(); tagOff.delete(lb.dataset.cs); applyTag(lb.dataset.cs); persistTags();
   }, true);
 }
 let lastFrame = 0;
