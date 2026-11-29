@@ -144,30 +144,6 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
         <button id="btnShare">Copy link to current view</button>
       </div>
 
-      <details class="grp">
-        <summary>Place airports &amp; waypoints</summary>
-        <div class="gbody">
-          <div class="hint">For adding or correcting positions. Placed points are kept in this browser, and can be exported to make them permanent.</div>
-          <button id="btnCal">Start placing</button>
-          <div id="calPanel" hidden style="margin-top:8px">
-            <div class="grid2">
-              <label>Type<select id="calType"><option value="airport">Airport</option><option value="waypoint">Waypoint</option></select></label>
-              <label>Name<input type="text" id="calName" list="calList" placeholder="ICAO / name"></label>
-            </div>
-            <datalist id="calList"></datalist>
-            <label id="calRwLbl">Runways (e.g. 09L, 27R or 09:92)<input type="text" id="calRw" placeholder="09, 27"></label>
-            <div class="hint">Click the map to place it, or stand on the spot in game and press "Use my position".</div>
-            <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-start">
-              <button id="calHere">Use my position</button>
-              <button id="calExpAp">Export airports.json</button>
-              <button id="calExpWp">Export waypoints.json</button>
-              <button id="calClear">Clear local data</button>
-            </div>
-            <div id="calStatus" class="mute small"></div>
-            <div id="calMissing" class="small"></div>
-          </div>
-        </div>
-      </details>
     </div>
 
     <!-- ===== Settings: every change saves the moment it is made ===== -->
@@ -231,7 +207,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
           <button id="btnShortcuts" type="button">Keyboard shortcuts</button>
           <button id="btnResetSettings" type="button" class="danger">Reset settings</button>
         </div>
-        <div class="hint">Reset puts every setting above back to its default. Your username, placed airports and waypoints are kept.</div>
+        <div class="hint">Reset puts every setting above back to its default. Your username and saved airport/waypoint coordinates are kept.</div>
       </div>
     </div>
   </section>

@@ -1,5 +1,5 @@
 {
-  "_help": "Stud coordinates use the same system as the API (x east, y south; -y is north). Fill this in with the Calibrate tool in the app (Tools tab), then export and paste the result here. Runway ids derive their heading from the number (09 = 90°, 27L = 270°) unless you give an explicit heading. Airport entries may also include name, iata, stations (position-to-frequency), and topDowns metadata.",
+  "_help": "Stud coordinates use the same system as the API (x east, y south; -y is north). Edit this file directly to add or correct airport positions. Runway ids derive their heading from the number (09 = 90°, 27L = 270°) unless you give an explicit heading. Airport entries may also include name, iata, stations (position-to-frequency), and topDowns metadata.",
   "bounds": { "xMin": -49237, "xMax": 47148, "yMin": -45883, "yMax": 46147 },
   "airports": {
     "IBAR": { "x": null, "y": null, "runways": ["06", "24"], "name": "Barra", "iata": "BRR", "stations": { "TWR": "118.750" }, "topDowns": [] },

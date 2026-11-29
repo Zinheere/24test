@@ -229,15 +229,6 @@
   }
 
   // ---------- Settings tab: the tools and the settings share one page ----------
-  // A "fill in" link (under a missing airport) belongs to Place airports, which may be folded away: bring the tab forward and open that group.
-  function toolLinks() {
-    document.addEventListener("click", (e) => {
-      if (!e.target.closest("[data-fill]")) return;
-      showTab("settings");
-      const d = $("calType")?.closest("details"); if (d) d.open = true;
-    });
-  }
-
   // A <select data-seg> becomes a row of buttons. The select stays in the page (hidden) and still does the work, so app.js is unchanged.
   function segmented() {
     document.querySelectorAll("select[data-seg]").forEach((sel) => {
@@ -301,7 +292,7 @@
     done = true;
     sidebar(); sideResize(); remember(); a11y(); coords(); trailControls();
     help(); theme(); accent(); connection(); headShadow();
-    segmented(); toolLinks(); settings();
+    segmented(); settings();
   };
   if (window.__uiReady) window.initEnhancements(); // app.js finished before this file loaded
 })();

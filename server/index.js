@@ -46,6 +46,7 @@ const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
 function setAircraft(server, d, s) {
   if (!isObj(d)) return;
+  updateLandingHistory(server, S[server].aircraft, d);
   S[server] = { aircraft: d, updatedAt: s || new Date().toISOString() };
   dirty[server] = true;
 }
@@ -200,8 +201,61 @@ setInterval(() => {
 // ---------- replay history buffer ----------
 // frame = { t, a: { callsign: [x, y, alt, hdg, groundSpeed, flags] } }, flags: 1 = on ground, 2 = emergency
 const hist = { main: [], event: [] };
+const landingHistory = { main: [], event: [] };
+const landingSamples = { main: new Map(), event: new Map() };
 const HISTORY_FILE = path.join(C.dataDir, "history.json");
 let historyDirty = false;
+let historySaveTimer = null;
+const LANDING_WINDOW_MS = 12000;
+function landingFpm(samples, now) {
+  const pts = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
+  if (pts.length < 2 || pts[pts.length - 1].t - pts[0].t < 2000) return null;
+  const t0 = pts[0].t, meanT = pts.reduce((sum, p) => sum + (p.t - t0), 0) / pts.length;
+  const meanAlt = pts.reduce((sum, p) => sum + p.alt, 0) / pts.length;
+  let covariance = 0, variance = 0;
+  for (const p of pts) {
+    const dt = (p.t - t0) - meanT;
+    covariance += dt * (p.alt - meanAlt);
+    variance += dt * dt;
+  }
+  return variance ? (covariance / variance) * 60000 : null;
+}
+function scheduleHistorySave() {
+  if (historySaveTimer) return;
+  historySaveTimer = setTimeout(() => { historySaveTimer = null; savePlaneHistory(); }, 1500);
+}
+function saveLanding(server, a, fpm, now) {
+  const x = Number(a.position?.x), y = Number(a.position?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const callsign = String(a.callsign || "");
+  const player = String(a.playerName || "");
+  if (!callsign) return;
+  const item = { id: `${now}:${callsign}:${player}`, t: now, callsign, player, position: { x, y }, fpm: Math.round(fpm) };
+  const entries = landingHistory[server];
+  entries.push(item);
+  const cutoff = now - C.historyMin * 60000;
+  while (entries.length && entries[0].t < cutoff) entries.shift();
+  historyDirty = true;
+  scheduleHistorySave();
+  emitToServer(server, "landing", item);
+}
+function updateLandingHistory(server, previous, current, now = Date.now()) {
+  const samplesByCallsign = landingSamples[server], present = new Set();
+  for (const [callsign, a] of Object.entries(current)) {
+    present.add(callsign);
+    let samples = samplesByCallsign.get(callsign) || [];
+    if (previous[callsign]?.isOnGround === false && a.isOnGround === true) {
+      const fpm = landingFpm(samples, now);
+      if (fpm !== null && Number.isFinite(fpm)) saveLanding(server, { ...a, callsign }, fpm, now);
+    }
+    samples = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
+    const altitude = a.altitude == null ? NaN : Number(a.altitude);
+    if (a.isOnGround === true) samples = [];
+    else if (Number.isFinite(altitude)) samples.push({ t: now, alt: altitude });
+    samplesByCallsign.set(callsign, samples);
+  }
+  for (const callsign of samplesByCallsign.keys()) if (!present.has(callsign)) samplesByCallsign.delete(callsign);
+}
 setInterval(() => {
   const now = Date.now();
   for (const sv of ["main", "event"]) {
@@ -244,13 +298,21 @@ function loadPlaneHistory() {
         .slice(-Math.ceil(C.historyMin * 60000 / C.historyEvery));
       frameCount += hist[sv].length;
     }
+    if (Array.isArray(historyData?.landings?.[sv])) {
+      const cutoff = now - C.historyMin * 60000;
+      landingHistory[sv] = historyData.landings[sv].filter((item) =>
+        item && typeof item.id === "string" && Number.isFinite(item.t) && item.t >= cutoff &&
+        typeof item.callsign === "string" && typeof item.player === "string" &&
+        isObj(item.position) && Number.isFinite(item.position.x) && Number.isFinite(item.position.y) &&
+        Number.isFinite(item.fpm));
+    }
   }
   console.log(`[history] restored ${trackCount} tracks and ${frameCount} replay frames`);
 }
 function savePlaneHistory() {
   if (tracksDirty && writeData(TRACKS_FILE, Object.fromEntries(Object.entries(tracks).map(([sv, map]) => [sv, [...map.entries()]])), "tracks"))
     tracksDirty = false;
-  if (historyDirty && writeData(HISTORY_FILE, hist, "history")) historyDirty = false;
+  if (historyDirty && writeData(HISTORY_FILE, { ...hist, landings: landingHistory }, "history")) historyDirty = false;
 }
 setInterval(savePlaneHistory, 30000);
 
@@ -330,6 +392,7 @@ if (C.keepAlive) {
 const clients = new Set();
 const send = (c, ev, data) => c.res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
 const emit = (ev, data) => { for (const c of clients) send(c, ev, data); };
+const emitToServer = (server, ev, data) => { for (const c of clients) if (c.server === server) send(c, ev, data); };
 
 // what every client of a server has last been told: callsign -> { j: json, o: object }
 const base = { main: new Map(), event: new Map() };
@@ -408,7 +471,8 @@ http.createServer((req, res) => {
     const step = Math.max(1, +url.searchParams.get("step") || 1);
     const since = Date.now() - minutes * 60000;
     const frames = hist[server].filter((f) => f.t >= since).filter((_, i) => i % step === 0);
-    return json(res, 200, { interval: C.historyEvery * step, frames });
+    const landings = landingHistory[server].filter((item) => item.t >= since);
+    return json(res, 200, { interval: C.historyEvery * step, frames, landings });
   }
   if (url.pathname === "/api/track") { // the whole recorded track of one aircraft, for drawing its full trail
     const tr = tracks[server].get(url.searchParams.get("callsign") || "");

@@ -61,6 +61,8 @@ aside::-webkit-scrollbar { width:10px; } aside::-webkit-scrollbar-thumb { backgr
 #map, #map.leaflet-container, .leaflet-container { background:#3c5a7e !important; height:100%; }
 .leaflet-overlay-pane svg { shape-rendering:geometricPrecision; }
 .leaflet-image-layer { image-rendering:auto; }
+#map .leaflet-zoom-animated { transition:none !important; }
+#map .leaflet-tile { transition:none !important; }
 /* airspace overlay (assets/airspace.svg, drawn inline): the names and frequencies shrink as you zoom in. --ts is set on #map by app.js (airTextScale). */
 .leaflet-airspace-pane img { max-width:none !important; max-height:none !important; }
 aside { background:var(--panel); border-left:1px solid var(--line); overflow-y:auto; padding:0 14px 14px; padding-bottom:max(14px, env(safe-area-inset-bottom)); }
@@ -157,17 +159,16 @@ section[data-pane] { animation:fade .16s ease-out; }
 /* --ps = how much the icon is scaled: 1 normally, and more once the map is zoomed in far enough for the real aircraft to be bigger than the icon.
    --zs (pixels per stud, set on #map by app.js) times --k (set per aircraft from its type) gives it. The `scale` property is used because
    the icon's own transform is taken by its heading rotation. */
-.ac { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); scale:var(--ps); font-size:18px; line-height:18px; text-align:center; width:18px; height:18px; transition:filter .15s, scale .2s; }
+.ac { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); scale:var(--ps); font-size:18px; line-height:18px; text-align:center; width:18px; height:18px; transition:filter .15s; }
 .ac svg { display:block; filter:drop-shadow(0 0 2px rgba(0,0,0,.65)); }
 /* Helicopter icon (heliSvg in app.js): the rotor turns about the mast, at the middle of the 24-unit icon. app.js sets the speed (animation-duration) and the starting angle
    (animation-delay) on each rotor, so the spin carries on unbroken when the marker's HTML is rebuilt; the duration here is only a fallback. */
 .ac .rotor { transform-box:view-box; transform-origin:12px 12px; animation:rotor .32s linear infinite; }
 @keyframes rotor { to { transform:rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ac .rotor { animation:none; } }
 .ac.emg { animation:p 1s infinite; color:var(--bad) !important; }
 .ac.me { outline:calc(2px / var(--ps, 1)) solid #fff; outline-offset:calc(2px / var(--ps, 1)); border-radius:50%; background:color-mix(in srgb, var(--acc) 30%, transparent); box-shadow:0 0 calc(12px / var(--ps, 1)) color-mix(in srgb, var(--acc) 70%, transparent); }
 .ac.sel { outline:calc(2px / var(--ps, 1)) solid var(--acc); outline-offset:calc(3px / var(--ps, 1)); border-radius:50%; box-shadow:0 0 calc(14px / var(--ps, 1)) color-mix(in srgb, var(--acc) 80%, transparent); }
-.lb { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); position:absolute; left:calc(23px + (var(--ps) - 1) * 9px); top:-5px; font-size:11px; font-weight:600; line-height:13px; color:#fff; white-space:nowrap; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; background:rgba(10,15,22,.72); padding:1px 6px 2px; border-radius:6px; border:1px solid rgba(255,255,255,.08); transition:left .2s; }
+.lb { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); position:absolute; left:calc(23px + (var(--ps) - 1) * 9px); top:-5px; font-size:11px; font-weight:600; line-height:13px; color:#fff; white-space:nowrap; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; background:rgba(10,15,22,.72); padding:1px 6px 2px; border-radius:6px; border:1px solid rgba(255,255,255,.08); }
 .lb i { font-style:normal; font-weight:400; color:#c7d2e0; font-size:10px; }
 /* Settings → Display: --is is the smallest size a plane is drawn at and --lbs scales the tags. Both are set on #map by app.js (applyScales); these come after the rules above so they win. */
 .ac, .lb { --ps: min(80, max(var(--is, 1), calc(var(--zs, 0) * var(--k, 0)))); }
@@ -221,7 +222,7 @@ section[data-pane] { animation:fade .16s ease-out; }
 #replaybar button { min-height:34px; }
 #mapwrap:has(#replaybar:not([hidden])) .leaflet-bottom { bottom:62px; }
 #mapwrap:has(#replaybar:not([hidden])) #coords { bottom:79px; } /* stays level with the zoom buttons when the replay bar lifts them */
-.leaflet-container { cursor:grab; font:inherit; } .measuring .leaflet-container, #map.measuring, #map.placing { cursor:crosshair; }
+.leaflet-container { cursor:grab; font:inherit; } .measuring .leaflet-container, #map.measuring { cursor:crosshair; }
 .mtip { background:var(--glass); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow); font-weight:600; }
 .leaflet-bar { border:1px solid var(--line) !important; box-shadow:var(--shadow) !important; border-radius:10px !important; overflow:hidden; }
 .leaflet-bar a, .leaflet-bar a:hover { background:var(--glass); color:var(--fg); border-bottom-color:var(--line); backdrop-filter:blur(8px); width:36px; height:36px; line-height:36px; }
@@ -328,7 +329,7 @@ dl.keys dd { margin:0; }
 #boot.done { opacity:0; visibility:hidden; pointer-events:none; }
 @keyframes bootFail { to { opacity:0; visibility:hidden; pointer-events:none; } }
 .boot-card { text-align:center; padding:24px; }
-.boot-brand { font-size:28px; font-weight:600; line-height:1.1; }
+.boot-brand { font-size:clamp(36px, 8vw, 46px); font-weight:600; line-height:1.1; }
 .boot-brand i { font-style:normal; color:var(--acc); }
 .boot-sub { margin-top:4px; font-size:13px; color:var(--mute); }
 .boot-bar { width:min(220px, 68vw); height:2px; margin:22px auto 10px; background:var(--line); overflow:hidden; }
@@ -338,5 +339,6 @@ dl.keys dd { margin:0; }
    and with this rule applied to it the radar froze and the screen vanished the instant the data arrived. */
 @media (prefers-reduced-motion: reduce) {
   :not(#boot, #boot *), :not(#boot, #boot *)::before, :not(#boot, #boot *)::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+  :not(#boot, #boot *) .ac .rotor { animation-duration:2s !important; animation-iteration-count:infinite !important; }
 }
 

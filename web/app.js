@@ -248,16 +248,12 @@ async function loadTileMeta() {
 }
 const rwHeading = (id) => { const n = parseInt(id, 10); return isNaN(n) ? 0 : ((n * 10 - 1 + 360) % 360) + 1; };
 const normRw = (r) => (typeof r === "string" ? { id: r.toUpperCase(), heading: rwHeading(r) } : { id: String(r.id).toUpperCase(), heading: isNum(+r.heading) && r.heading !== "" ? +r.heading : rwHeading(r.id) });
-function parseRunways(text) {
-  return text.split(/[,\s]+/).filter(Boolean).map((t) => { const [id, h] = t.split(":"); return { id: id.toUpperCase(), heading: h ? +h : rwHeading(id) }; });
-}
-
 // ---------- state ----------
 let map, server = "main", es = null, mode = null, mpts = [], pending = null, focus = null, replay = null;
 let mapImage = null, TILES = null; // mapImage: { overlay, tiles }; TILES: tiles/meta.json when the map has been tiled
 let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
 const A = new Map(), markers = new Map(), trails = new Map();
-const landingSamples = new Map(), landingTags = new Map();
+const landingTags = new Map(), landingTagIds = new Set();
 let liveLayer, trailLayer, landingLayer, vecLayer, routeLayer, apLayer, wpLayer, measureLayer, replayLayer, landingServer = null;
 let lastHeavy = 0, meSeen = false;
 
@@ -266,7 +262,7 @@ function buildMap() {
   const b = getBounds();
   const bounds = [[-b.yMax, b.xMin], [-b.yMin, b.xMax]];
   // SVG renderer (not canvas) keeps trails/lines crisp at every zoom level; maxZoom 6 allows deep zoom-in
-  map = L.map("map", { crs: L.CRS.Simple, minZoom: MIN_ZOOM, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false });
+  map = L.map("map", { crs: L.CRS.Simple, minZoom: MIN_ZOOM, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, attributionControl: false, preferCanvas: false, zoomAnimation: false, markerZoomAnimation: false, fadeAnimation: false });
   // The map is drawn from tiles when assets/tiles exists (npm run tiles), otherwise from the single image. The full-size image overlay is
   // kept as mapImage.overlay (the fallback when there are no tiles). It sits in the tile pane, below the trail/vector layers, so it never covers them.
   const overlay = L.imageOverlay("assets/map.png", bounds, { pane: "tilePane" });
@@ -309,11 +305,9 @@ function buildMap() {
     applyFixTextSize(st.fixTextSize, zoom);
   };
   map.on("zoom", () => zoomVar(map.getZoom()));
-  map.on("zoomanim", (e) => { zoomVar(e.zoom); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // animated zoom: size for where the zoom is heading (and re-aim the leader lines at the plane's new size)
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
-  // Changing every SVG label and boundary stroke during Leaflet's animated zoom forces repeated full-layer paints and causes flashing.
-  // Let Leaflet animate the overlay normally, then resize its labels and strokes once the zoom settles.
+  // Update labels and sizes after the non-animated zoom settles.
   map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); scaleAirLabels(); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
   zoomClasses();
   zoomVar(map.getZoom()); bindTagDrag();
@@ -322,8 +316,26 @@ function buildMap() {
 // ---------- aircraft rendering ----------
 // Name to show for an aircraft: the selected flight-plan callsign when available, otherwise the in-game callsign.
 // (a.callsign stays the in-game one internally because it is the key used for markers, trails and links.)
+const SPOKEN_CALLSIGNS = {
+  AAL: "American", ACA: "Air Canada", AFR: "Air France", ANA: "All Nippon",
+  BAW: "Speedbird", CFG: "Condor", DAL: "Delta", DLH: "Lufthansa",
+  EZY: "Easy", JAL: "Japan Air", JBU: "JetBlue", KLM: "KLM",
+  NAX: "Norwegian", QFA: "Qantas", RYR: "Ryanair", SIA: "Singapore",
+  SWA: "Southwest", THY: "Turkish", UAE: "Emirates", UAL: "United", WZZ: "Wizz Air",
+};
+function spokenCallsign(value) {
+  if (typeof value !== "string" || !value.trim() || value.trim() === "N/A") return null;
+  const raw = value.trim(), coded = /^([A-Z]{3})[\s-]?(\d[\dA-Z]*)$/i.exec(raw);
+  if (coded) {
+    const name = SPOKEN_CALLSIGNS[coded[1].toUpperCase()];
+    return name ? `${name} ${coded[2]}` : null;
+  }
+  return raw.replace(/[-_]\s*(?=\d)/g, " ").replace(/\s+/g, " ");
+}
 function dc(a) {
-  const fp = a?.fp, names = st.callsign === "full" ? [fp?.realcallsign, fp?.callsign] : [fp?.callsign, fp?.realcallsign];
+  const fp = a?.fp, names = st.callsign === "full"
+    ? [spokenCallsign(fp?.callsign), fp?.realcallsign, fp?.callsign]
+    : [fp?.callsign, fp?.realcallsign];
   const c = names.find((name) => typeof name === "string" && name.trim() && name.trim() !== "N/A");
   return c ? c.trim() : String(a?.callsign ?? "");
 }
@@ -646,7 +658,9 @@ async function seedTrails() {
   try {
     const mins = Math.max(1, Math.min(60, Math.ceil((trailCap() * TRAIL_MS) / 60000)));
     const j = await (await fetch(`/api/history?server=${sv}&minutes=${mins}`)).json();
-    if (sv !== server || !j.frames?.length) return;
+    if (sv !== server) return;
+    for (const landing of j.landings || []) addLandingTag(landing);
+    if (!j.frames?.length) return;
     const seeded = new Map();
     for (const f of j.frames) {
       for (const [cs, v] of Object.entries(f.a)) {
@@ -707,21 +721,6 @@ function applyTrails() {
 }
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
 
-// Estimate the sink rate from recent airborne altitude samples when the live feed reports touchdown.
-const LANDING_WINDOW_MS = 12000;
-function landingFpm(samples, now) {
-  const pts = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
-  if (pts.length < 2 || pts[pts.length - 1].t - pts[0].t < 2000) return null;
-  const t0 = pts[0].t, meanT = pts.reduce((sum, p) => sum + (p.t - t0), 0) / pts.length;
-  const meanAlt = pts.reduce((sum, p) => sum + p.alt, 0) / pts.length;
-  let covariance = 0, variance = 0;
-  for (const p of pts) {
-    const dt = (p.t - t0) - meanT;
-    covariance += dt * (p.alt - meanAlt);
-    variance += dt * dt;
-  }
-  return variance ? (covariance / variance) * 60000 : null;
-}
 function syncLandingTags() {
   const relevant = new Set([selected, ME?.callsign].filter(Boolean));
   for (const [cs, tags] of landingTags) {
@@ -733,10 +732,15 @@ function syncLandingTags() {
     }
   }
 }
-function addLandingTag(a, fpm) {
-  if (!landingLayer || !a.position) return;
+function addLandingTag(landing) {
+  const callsign = String(landing?.callsign || ""), player = String(landing?.player || "");
+  const fpm = Number(landing?.fpm), x = Number(landing?.position?.x), y = Number(landing?.position?.y);
+  if (!landingLayer || !callsign || !Number.isFinite(fpm) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const id = String(landing.id || `${landing.t}:${callsign}:${player}`);
+  if (landingTagIds.has(id)) return;
+  landingTagIds.add(id);
   const value = Math.round(fpm), label = `${value > 0 ? "+" : ""}${value} FPM`;
-  const marker = L.marker(ll(a.position), {
+  const marker = L.marker(ll({ x, y }), {
     icon: L.divIcon({
       className: "landing-icon",
       iconSize: [1, 1],
@@ -746,24 +750,10 @@ function addLandingTag(a, fpm) {
     interactive: false,
     keyboard: false,
   });
-  const tags = landingTags.get(a.callsign) || [];
-  tags.push({ marker, player: a.playerName || "" });
-  landingTags.set(a.callsign, tags);
+  const tags = landingTags.get(callsign) || [];
+  tags.push({ marker, player });
+  landingTags.set(callsign, tags);
   syncLandingTags();
-}
-function recordLanding(a, previous, now = Date.now()) {
-  let samples = landingSamples.get(a.callsign) || [];
-  if (previous?.isOnGround === false && a.isOnGround === true) {
-    const fpm = landingFpm(samples, now);
-    if (fpm !== null && Number.isFinite(fpm)) addLandingTag(a, fpm);
-  }
-  const altitude = Number(a.altitude);
-  if (a.isOnGround === true) samples = [];
-  else if (Number.isFinite(altitude)) {
-    samples.push({ t: now, alt: altitude });
-    samples = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
-  }
-  landingSamples.set(a.callsign, samples);
 }
 
 // Turn rate of each aircraft, worked out from how its heading changes between updates, so the vectors can curve when it turns.
@@ -959,7 +949,7 @@ function meHtml() {
   if (fp) {
     const dest = destOf(a), e = etaTo(a, dest);
     if (e) items.push(`<b>${esc(up(fp.arriving))}</b> ${U.dist(e.d)} @ ${pad3(e.brg)}°` + (e.ete != null ? ` · ETE <b>${fmtDur(e.ete)}</b> · ETA <b>${fmtZ(Date.now() + e.ete * 1000)}</b>` : ""));
-    else items.push(`${esc(up(fp.departing))} → ${esc(up(fp.arriving))} <span class="mute">(arrival not placed yet)</span>`);
+    else items.push(`${esc(up(fp.departing))} → ${esc(up(fp.arriving))} <span class="mute">(arrival coordinates unavailable)</span>`);
   } else items.push('<span class="mute">no flight plan</span>');
   for (const q of myQueue()) items.push(`Queue <b>#${q.pos}</b> ${stationLabel(q.airport, q.position)} ${esc(q.airport)}`);
   for (const ap of fp ? [up(fp.departing), up(fp.arriving)] : []) { const t = atisData.find((x) => x.airport === ap); if (t) items.push(`ATIS ${esc(ap)} <b>${esc(t.letter)}</b>`); }
@@ -988,7 +978,7 @@ function renderFlightAtc() {
   const shown = new Set(stops.map(([, i]) => i));
   const posRow = (p) => {
     const dur = p.heldSince ? fmtDur((Date.now() - p.heldSince) / 1000) : "";
-    return `<div class="row"><span>${stationLabel(p.airport, p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>` + (p.queue?.length ? `<div class="mute small">queue: ${p.queue.map((q, i) => `${i + 1}. ${esc(q)}`).join(", ")}</div>` : "");
+    return `<div class="row"><span>${stationLabel(p.airport, p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>`;
   };
   let h = stops.map(([tag, icao]) => {
     const ctl = atcData.filter((p) => p.airport === icao).sort(byPos), atis = atisData.find((a) => a.airport === icao);
@@ -1010,7 +1000,7 @@ function renderFp() {
     <span class="mute">${esc(fp.aircraft)} · ${esc(dc(ME))}</span><br>
     <span class="mute">Route:</span> ${esc(fp.route)}
     ${e ? `<hr>Direct ${U.dist(e.d)} · bearing ${pad3(e.brg)}°${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}` : ""}
-    ${!dep || !dest ? `<div class="mute small">Place ${!dep ? esc(up(fp.departing)) : ""}${!dep && !dest ? " and " : ""}${!dest ? esc(up(fp.arriving)) : ""} in Tools → Place airports to enable distance and ETA.</div>` : ""}`;
+    ${!dep || !dest ? `<div class="mute small">Airport coordinates are unavailable for ${!dep ? esc(up(fp.departing)) : ""}${!dep && !dest ? " and " : ""}${!dest ? esc(up(fp.arriving)) : ""}.</div>` : ""}`;
   renderFuel();
 }
 function renderFuel() {
@@ -1021,7 +1011,7 @@ function renderFuel() {
   const e = etaTo(ME, dest);
   if (e?.ete != null) { nm = e.d; sec = e.ete; basis = "live, from your position and ground speed"; }
   else if (dep && dest && st.cruise > 0) { nm = dNM(dep, dest); sec = (nm / st.cruise) * 3600; basis = `planned, direct at ${U.spd(st.cruise)}`; }
-  if (sec == null) { el.className = "mute"; el.textContent = "Place the departure and arrival airports to calculate."; return; }
+  if (sec == null) { el.className = "mute"; el.textContent = "Airport coordinates are unavailable for the departure or arrival."; return; }
   el.className = "card";
   let h = `${U.dist(nm)} · time ${fmtDur(sec)} <span class="mute">(${basis})</span>`;
   if (st.burn > 0) {
@@ -1034,7 +1024,7 @@ function renderNearest() {
   const ref = ME || A.get(selected), el = $("nearest");
   if (!ref?.position) { el.className = "mute"; el.textContent = "Needs your aircraft (or a selected one)."; return; }
   const list = Object.entries(AP).map(([icao, p]) => ({ icao, ...etaTo(ref, p) })).sort((x, y) => x.d - y.d).slice(0, 5);
-  if (!list.length) { el.className = "mute"; el.textContent = "No airports placed yet. See Tools → Place airports."; return; }
+  if (!list.length) { el.className = "mute"; el.textContent = "No airport coordinates are available."; return; }
   el.className = "";
   el.innerHTML = `<table><tr><th>Airport</th><th>Brg</th><th>Dist</th><th>ETE</th></tr>${list.map((x) => `<tr><td><a class="lnk" data-ap="${esc(x.icao)}">${esc(x.icao)}</a></td><td>${pad3(x.brg)}°</td><td>${U.dist(x.d)}</td><td>${x.ete != null ? fmtDur(x.ete) : "—"}</td></tr>`).join("")}</table>`;
 }
@@ -1086,7 +1076,7 @@ function renderBusiest() {
     for (const a of A.values()) if (a.position && dNM(a.position, p) <= st.radius) { t++; if (a.isOnGround === true) g++; }
     return { icao, t, g };
   }).filter((r) => r.t > 0).sort((x, y) => y.t - x.t).slice(0, 8);
-  if (!Object.keys(AP).length) { el.className = "mute"; el.textContent = "Place airports to enable traffic counts."; return; }
+  if (!Object.keys(AP).length) { el.className = "mute"; el.textContent = "Airport coordinates are unavailable."; return; }
   if (!rows.length) { el.className = "mute"; el.textContent = `No traffic within ${U.dist(st.radius)} of any airport.`; return; }
   el.className = "";
   el.innerHTML = `<table><tr><th>Airport</th><th>Total</th><th>Ground</th><th>Air</th></tr>${rows.map((r) => `<tr><td><a class="lnk" data-ap="${r.icao}">${r.icao}</a></td><td>${r.t}</td><td>${r.g}</td><td>${r.t - r.g}</td></tr>`).join("")}</table><div class="mute small">Within ${U.dist(st.radius)} of the airport.</div>`;
@@ -1132,7 +1122,7 @@ function renderApCard() {
   el.hidden = !icao;
   if (!icao) { el.innerHTML = ""; return; }
   const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byPos);
-  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">not placed on the map</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close (Esc)" aria-label="Close airport">✕</button></div>`;
+  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">coordinates unavailable</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close airport" aria-label="Close airport">✕</button></div>`;
   if (stations.length) h += `<div class="mute small">Radio: ${stations.map((position) => stationLabel(icao, position)).join(" · ")}</div>`;
   if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }
   h += "<hr>" + (ctl.length ? ctl.map((p) => {
@@ -1265,17 +1255,16 @@ function applyDelta(d) {
   for (const a of d.upsert || []) {
     const previous = A.get(a.callsign);
     const wasMe = ME && a.callsign === ME.callsign;
-    recordLanding(a, previous);
     A.set(a.callsign, a); recordTrail(a); noteTurn(a);
     if (visible(a)) drawOne(a); else rmMarker(a.callsign);
     if (wasMe) ME = a;
   }
-  for (const cs of d.remove || []) { A.delete(cs); landingSamples.delete(cs); rmMarker(cs); dropTrail(cs); turns.delete(cs); }
+  for (const cs of d.remove || []) { A.delete(cs); rmMarker(cs); dropTrail(cs); turns.delete(cs); }
   afterUpdate(false);
 }
 function connect() {
   if (landingServer !== server) {
-    landingLayer.clearLayers(); landingTags.clear(); landingSamples.clear();
+    landingLayer.clearLayers(); landingTags.clear(); landingTagIds.clear();
     landingServer = server;
   }
   if (es) es.close();
@@ -1284,9 +1273,8 @@ function connect() {
     const d = JSON.parse(e.data);
     persistTrails(); savedTrails = LS.get(TRAIL_KEY, null); // keep the flights so far: seedTrails() can restore them after the reset below
     A.clear(); turns.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear(); trailsFor = server;
-    landingSamples.clear();
     if (selected && !d.aircraft.some((a) => a.callsign === selected)) selected = null;
-    for (const a of d.aircraft) { A.set(a.callsign, a); recordLanding(a, null); recordTrail(a); noteTurn(a); }
+    for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); noteTurn(a); }
     atcData = d.controllers || []; atisData = d.atis || []; atclog = d.atclog || [];
     atisCheck(atisData); ME = findMe();
     drawAll(); drawAirports(); renderApList(); renderAtcLog(); setBadge(d.status);
@@ -1296,6 +1284,7 @@ function connect() {
     bootDone(); // first live data is on the map: lift the loading screen
   });
   es.addEventListener("aircraft", (e) => applyDelta(JSON.parse(e.data)));
+  es.addEventListener("landing", (e) => addLandingTag(JSON.parse(e.data)));
   es.addEventListener("controllers", (e) => { atcData = JSON.parse(e.data); renderApList(); drawAirports(); queueCheck(); updateMeUI(); if (selectedAp) renderApCard(); });
   es.addEventListener("atclog", (e) => { atclog = JSON.parse(e.data); renderAtcLog(); });
   es.addEventListener("atis", (e) => { atisData = JSON.parse(e.data); atisCheck(atisData); renderApList(); updateMeUI(); if (selectedAp) renderApCard(); });
@@ -1303,16 +1292,12 @@ function connect() {
   es.onerror = () => { $("badge").textContent = "reconnecting"; $("badge").className = "badge off"; if (!BOOT.done) { bootStage("Live feed unavailable, opening the map", 95); setTimeout(bootDone, 1500); } };
 }
 
-// ---------- map modes: measure / place ----------
+// ---------- map mode: measure ----------
 function setMode(m) {
   mode = mode === m ? null : m;
   $("btnMeasure").classList.toggle("on", mode === "measure");
-  $("btnCal").classList.toggle("on", mode === "place");
   $("map").classList.toggle("measuring", mode === "measure");
-  $("map").classList.toggle("placing", mode === "place");
-  $("calPanel").hidden = mode !== "place" && $("calPanel").dataset.open !== "1";
   if (mode !== "measure") { mpts = []; measureLayer.clearLayers(); $("measureOut").textContent = ""; }
-  if (mode === "place") { $("calPanel").hidden = false; $("calPanel").dataset.open = "1"; refreshCal(); }
 }
 function mapClick(latlng) {
   const p = { x: latlng.lng, y: -latlng.lat };
@@ -1327,31 +1312,7 @@ function mapClick(latlng) {
       const gs = ME ? realKt(gsOf(ME)) : 0;
       $("measureOut").textContent = `${U.dist(d)} · ${pad3(br)}° (back ${pad3(br + 180)}°)` + (gs >= 15 ? ` · ${fmtDur((d / gs) * 3600)} at current GS` : "");
     } else $("measureOut").textContent = "Click a second point";
-  } else if (mode === "place") placeEntity(p);
-}
-function placeEntity(p) {
-  const type = $("calType").value, name = up($("calName").value);
-  if (!name) { $("calStatus").textContent = "Enter a name first."; return; }
-  const pt = { x: Math.round(p.x), y: Math.round(p.y) };
-  if (type === "airport") {
-    const rw = parseRunways($("calRw").value);
-    cal.airports[name] = { ...pt, runways: rw.length ? rw : (AP[name]?.runways || []) };
-  } else cal.waypoints[name] = pt;
-  LS.set("cal", cal); mergeConfig(); drawAirports(); drawWaypoints();
-  $("calStatus").textContent = `Saved ${name} at x ${pt.x}, y ${pt.y}.`;
-  refreshCal(); renderNearest(); renderBusiest(); if (selectedAp) renderApCard();
-}
-function refreshCal() {
-  const known = new Set([...Object.keys(baseAP), ...atisData.map((a) => a.airport), ...atcData.map((p) => p.airport)]);
-  for (const a of A.values()) { if (a.fp) { known.add(up(a.fp.departing)); known.add(up(a.fp.arriving)); } }
-  known.delete(""); 
-  const missing = [...known].filter((k) => k && !AP[k]).sort();
-  $("calList").innerHTML = [...known].sort().map((k) => `<option value="${esc(k)}">`).join("");
-  $("calMissing").innerHTML = missing.length ? `<b>Not placed yet (${missing.length}):</b> ` + missing.map((k) => `<a class="lnk" data-fill="${esc(k)}">${esc(k)}</a>`).join(" · ") : '<span class="ok">Every known airport is placed.</span>';
-}
-function download(name, obj) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
-  const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+  }
 }
 
 // ---------- replay ----------
@@ -1476,11 +1437,10 @@ function bindUI() {
   });
   syncApFilter();
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-cs],[data-ap],[data-fill],[data-act]");
+    const t = e.target.closest("[data-cs],[data-ap],[data-act]");
     if (!t) return;
     if (t.dataset.cs) selectAircraft(t.dataset.cs, true);
     else if (t.dataset.ap) selectAirport(t.dataset.ap, true);
-    else if (t.dataset.fill) { $("calName").value = t.dataset.fill; $("calType").value = "airport"; $("calName").focus(); }
     else if (t.dataset.act === "clear") deselect();
     else if (t.dataset.act === "apclose") closeAirport();
   });
@@ -1561,13 +1521,6 @@ function bindUI() {
   };
   window.addEventListener("hashchange", () => { applyHash(false); resolvePending(); });
 
-  // place airports and waypoints
-  $("btnCal").onclick = () => setMode("place");
-  $("calType").onchange = () => { $("calRwLbl").hidden = $("calType").value !== "airport"; };
-  $("calHere").onclick = () => { if (!ME?.position) { $("calStatus").textContent = "Your aircraft is not visible yet."; return; } placeEntity(ME.position); };
-  $("calExpAp").onclick = () => download("airports.json", { bounds: getBounds(), airports: Object.fromEntries(Object.entries(AP).sort().map(([k, v]) => [k, { ...APINFO[k], x: v.x, y: v.y, runways: (v.runways || []).map(normRw) }])) });
-  $("calExpWp").onclick = () => download("waypoints.json", { waypoints: Object.fromEntries(Object.entries(WP).sort().map(([k, v]) => [k, { x: v.x, y: v.y }])) });
-  $("calClear").onclick = () => { if (confirm("Remove all airports and waypoints stored in this browser?")) { cal.airports = {}; cal.waypoints = {}; LS.set("cal", cal); mergeConfig(); drawAirports(); drawWaypoints(); refreshCal(); } };
   setInterval(() => { renderApList(); if (selectedAp) renderApCard(); }, 30000); // refresh "time on position"
 }
 
