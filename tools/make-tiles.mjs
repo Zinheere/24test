@@ -42,8 +42,17 @@ let img = sharp(SRC, { limitInputPixels: false });
 img = FORMAT === "png" ? img.png({ compressionLevel: 9 }) : FORMAT === "jpg" ? img.jpeg({ quality: QUALITY }) : img.webp({ quality: QUALITY });
 await img.tile({ size: TILE, overlap: 0, layout: "dz", container: "fs" }).toFile(path.join(OUT, "map.dzi"));
 
-// levels below `levels` (the tiny 1-tile ones) are never used, so drop them to keep the folder small
+// Depending on the sharp version the pyramid lands in map_files or map.dzi_files (and the descriptor in map.dzi or map.dzi.dzi). Normalise to map_files.
 const files = path.join(OUT, "map_files");
+if (!fs.existsSync(files)) {
+  const found = fs.readdirSync(OUT).find((n) => n.endsWith("_files") && fs.statSync(path.join(OUT, n)).isDirectory());
+  if (!found) { console.error("sharp wrote no tile folder."); process.exit(1); }
+  fs.renameSync(path.join(OUT, found), files);
+}
+for (const n of fs.readdirSync(OUT)) if (n.endsWith(".dzi")) fs.rmSync(path.join(OUT, n), { force: true });
+fs.rmSync(path.join(files, "vips-properties.xml"), { force: true });
+
+// levels below `levels` (the tiny 1-tile ones) are never used, so drop them to keep the folder small
 for (const d of fs.readdirSync(files)) if (+d < maxLevel - (levels - 1)) fs.rmSync(path.join(files, d), { recursive: true, force: true });
 fs.rmSync(path.join(OUT, "map.dzi"), { force: true });
 

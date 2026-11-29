@@ -10,8 +10,10 @@ node_modules/
 data/flightplans.json
 data/flightplans.json.tmp
 
-# Generated map tiles
-web/assets/tiles/
+# Map tiles are committed on purpose: the host cannot run `npm run tiles` before deploying.
+# Only sharp's leftover pyramid descriptors are ignored.
+web/assets/tiles/*.dzi
+web/assets/tiles/**/vips-properties.xml
 
 # Logs and debug output
 *.log

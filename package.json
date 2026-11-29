@@ -3,12 +3,18 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --env-file=.env server/index.js",
     "tiles": "node tools/make-tiles.mjs"
   },
-  "dependencies": { "ws": "^8.18.0" },
-  "devDependencies": { "sharp": "^0.33.5" }
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
 }
