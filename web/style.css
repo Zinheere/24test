@@ -193,13 +193,14 @@ section[data-pane] { animation:fade .16s ease-out; }
 #mapbtns { position:absolute; z-index:1000; top:12px; right:12px; display:flex; flex-direction:column; gap:8px; }
 #mapbtns button { width:40px; height:40px; font-size:18px; padding:0; background:var(--glass); backdrop-filter:blur(8px); border-radius:10px; box-shadow:var(--shadow); }
 #mapbtns button.on { background:var(--acc); }
-#coords { position:absolute; z-index:999; left:12px; bottom:8px; padding:2px 9px; border-radius:99px; background:var(--glass); border:1px solid var(--line); color:var(--mute); font-variant-numeric:tabular-nums; cursor:copy; backdrop-filter:blur(6px); }
+#coords { position:absolute; z-index:999; right:58px; bottom:17px; padding:2px 9px; border-radius:99px; background:var(--glass); border:1px solid var(--line); color:var(--mute); font-variant-numeric:tabular-nums; cursor:copy; backdrop-filter:blur(6px); } /* just left of the zoom buttons (bottom right) and level with the lower one */
 #coords:hover { color:var(--fg); border-color:var(--acc); }
 #replaybar { position:absolute; z-index:1000; left:12px; right:12px; bottom:12px; display:flex; gap:8px; align-items:center; background:var(--glass); backdrop-filter:blur(8px); border:1px solid var(--line); border-radius:12px; padding:8px 10px; box-shadow:var(--shadow); }
 #replaybar[hidden], #ibar[hidden] { display:none; }
 #replaybar input[type=range] { flex:1; } #replaybar select { width:auto; margin:0; min-height:34px; }
 #replaybar button { min-height:34px; }
 #mapwrap:has(#replaybar:not([hidden])) .leaflet-bottom { bottom:62px; }
+#mapwrap:has(#replaybar:not([hidden])) #coords { bottom:79px; } /* stays level with the zoom buttons when the replay bar lifts them */
 .leaflet-container { cursor:grab; font:inherit; } .measuring .leaflet-container, #map.measuring, #map.placing { cursor:crosshair; }
 .mtip { background:var(--glass); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow); font-weight:600; }
 .leaflet-bar { border:1px solid var(--line) !important; box-shadow:var(--shadow) !important; border-radius:10px !important; overflow:hidden; }
@@ -340,7 +341,9 @@ dl.keys dd { margin:0; }
 .boot-bar b { display:block; height:100%; width:0; border-radius:3px; transition:width .55s cubic-bezier(.3,.7,.2,1);
   background:linear-gradient(90deg, var(--acc), color-mix(in srgb, var(--acc) 55%, #fff)); box-shadow:0 0 12px var(--acc); }
 .boot-msg { min-height:18px; font-size:12.5px; color:var(--mute); letter-spacing:.02em; }
+/* Reduced motion (an OS setting, and on Windows it is on whenever "Show animations" is off) calms the app, but the loading screen is left out: it is the whole point of that screen to move,
+   and with this rule applied to it the radar froze and the screen vanished the instant the data arrived. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+  :not(#boot, #boot *), :not(#boot, #boot *)::before, :not(#boot, #boot *)::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }
 

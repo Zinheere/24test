@@ -50,7 +50,8 @@ const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 // #boot (index.html) covers the page until the map is drawn and the first live snapshot has arrived, so the empty panels are never seen.
 // init() reports each step with bootStage(message, percent); bootDone() fades the screen out. The bar only moves forward, and a timer
 // closes the screen after 12 s whatever happens (a slow or unreachable feed must not leave it stuck; the connection badge says what is wrong).
-const BOOT = { el: document.getElementById("boot"), pct: 0, done: false };
+const BOOT_MIN_MS = 2200; // shortest time the loading screen stays up (the radar turns once every 2.8 s)
+const BOOT = { el: document.getElementById("boot"), pct: 0, done: false, t0: performance.now() };
 function bootStage(msg, pct) {
   if (BOOT.done || !BOOT.el) return;
   BOOT.pct = Math.max(BOOT.pct, pct);
@@ -63,7 +64,8 @@ function bootDone() {
   bootStage("Ready", 100);
   BOOT.done = true;
   const el = BOOT.el;
-  setTimeout(() => { el.classList.add("done"); setTimeout(() => el.remove(), 900); }, 350); // let the bar reach 100% first
+  const wait = Math.max(350, BOOT_MIN_MS - (performance.now() - BOOT.t0)); // at least 350 ms for the bar to reach 100%, and long enough overall that a fast feed doesn't make the screen flash by unseen
+  setTimeout(() => { el.classList.add("done"); setTimeout(() => el.remove(), 900); }, wait);
 }
 setTimeout(bootDone, 12000);
 
@@ -144,8 +146,11 @@ async function loadAirspaceSvg() {
 // The airspace drawing grows with the map, so its names and frequencies would get huge when zoomed in. Their on-screen size is capped at AIR_TEXT_MAX_PX (the file draws them at
 // AIR_FONT units); zoomed out they keep the size the file gives them. Text that belongs together (a name and its frequency numbers, stacked or side by side) is scaled as ONE group,
 // about the nearest point on the boundary line. Spacing between name, number and line therefore shrinks by the same factor as the text and the look never changes.
-const AIR_TEXT_MAX_PX = 20, AIR_FONT = 192;
-let airLabels = [], airLastS = 0;
+// The boundary lines use the same factor, so their thickness follows the text size instead of growing with the map.
+// A name and its frequency are drawn at slightly different angles in the file (up to about 2 degrees apart), so texts count as "together" when they are within AIR_GROUP_DEG of each other.
+// (A tighter limit left them in separate groups, each shrinking about its own point, so they drifted apart as you zoomed in.)
+const AIR_TEXT_MAX_PX = 20, AIR_FONT = 192, AIR_GROUP_DEG = 3;
+let airLabels = [], airLines = [], airLastS = 0;
 function pathSegments(d, out) { // straight segments of a path (the airspace file only uses M m L l H h V v Z z)
   const tok = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || [];
   let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0;
@@ -179,9 +184,13 @@ function nearestOnSegs(segs, px, py) {
   return best;
 }
 function prepareAirLabels(svg) {
-  airLabels = []; airLastS = 0;
+  airLabels = []; airLines = []; airLastS = 0;
   const segs = [];
-  svg.querySelectorAll("path").forEach((p) => pathSegments(p.getAttribute("d") || "", segs));
+  svg.querySelectorAll("path").forEach((p) => {
+    pathSegments(p.getAttribute("d") || "", segs);
+    const sw = /stroke-width\s*:\s*([\d.]+)/.exec(p.getAttribute("style") || "")?.[1] ?? p.getAttribute("stroke-width"), w = parseFloat(sw);
+    if (w > 0) airLines.push({ el: p, w }); // the line's own thickness in drawing units (32 in the file), kept so it can be scaled with the text
+  });
   const items = [];
   svg.querySelectorAll("text").forEach((el) => {
     const base = el.getAttribute("transform") || "";
@@ -194,7 +203,7 @@ function prepareAirLabels(svg) {
   // group texts that share an angle and sit next to each other (union-find)
   const parent = items.map((_, i) => i), find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    if (Math.abs(items[i].rot - items[j].rot) < 0.3 && Math.hypot(items[i].ax - items[j].ax, items[i].ay - items[j].ay) < 1700) parent[find(i)] = find(j);
+    if (Math.abs(items[i].rot - items[j].rot) < AIR_GROUP_DEG && Math.hypot(items[i].ax - items[j].ax, items[i].ay - items[j].ay) < 1700) parent[find(i)] = find(j);
   }
   const groups = new Map();
   items.forEach((it, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(it); });
@@ -216,6 +225,7 @@ function scaleAirLabels(zoom) {
     const t = s >= 1 ? "" : `translate(${g.px} ${g.py}) scale(${s}) translate(${-g.px} ${-g.py}) `;
     for (const it of g.items) it.el.setAttribute("transform", t + it.base);
   }
+  for (const l of airLines) l.el.style.strokeWidth = String(l.w * s); // boundary lines get thinner by the same factor as the text, so line and text keep their proportions
 }
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
