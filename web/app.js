@@ -219,13 +219,25 @@ function scaleAirLabels(zoom) {
   const bb = ov.getBounds(), z = zoom ?? map.getZoom();
   const pxPerUnit = ((bb.getEast() - bb.getWest()) * Math.pow(2, z)) / AIR.w; // screen pixels per drawing unit at this zoom
   const s = Math.min(1, AIR_TEXT_MAX_PX / (AIR_FONT * pxPerUnit));
-  if (Math.abs(s - airLastS) < 0.002) return;
+  if (airLastS && Math.abs(s / airLastS - 1) < 0.02) return; // under 2% change is invisible, and every change repaints the whole svg
   airLastS = s;
   for (const g of airLabels) {
     const t = s >= 1 ? "" : `translate(${g.px} ${g.py}) scale(${s}) translate(${-g.px} ${-g.py}) `;
     for (const it of g.items) it.el.setAttribute("transform", t + it.base);
   }
   for (const l of airLines) l.el.style.strokeWidth = String(l.w * s); // boundary lines get thinner by the same factor as the text, so line and text keep their proportions
+}
+// During a burst of zooming (mouse wheel, pinch) the text is resized at most once every AIR_MIN_GAP_MS, with the newest zoom, and on the next animation frame so it
+// lands between paints. The zoomend handler in buildMap then settles it exactly.
+const AIR_MIN_GAP_MS = 140;
+let airTimer = 0, airQueuedZoom, airLastRun = 0;
+function queueAirScale(zoom) {
+  airQueuedZoom = zoom; // the latest zoom wins
+  if (airTimer) return;
+  airTimer = setTimeout(() => {
+    airTimer = 0; airLastRun = performance.now();
+    requestAnimationFrame(() => scaleAirLabels(map?._animatingZoom ? airQueuedZoom : undefined)); // once the zoom has finished, use the real zoom
+  }, Math.max(0, AIR_MIN_GAP_MS - (performance.now() - airLastRun)));
 }
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
@@ -297,9 +309,11 @@ function buildMap() {
   map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
-  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); scaleAirLabels(); });
-  map.on("zoom", () => scaleAirLabels());
-  map.on("zoomanim", (e) => scaleAirLabels(e.zoom)); // animated zoom: size the airspace text for where the zoom is heading
+  // The airspace text and lines are resized in one throttled step per zoom burst (queueAirScale), then exactly once when the zoom ends. Resizing on every event made the big svg
+  // repaint over and over while scrolling, which showed as flashing. 'zoom' events during an animated zoom are skipped: zoomanim already carries the target zoom.
+  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); clearTimeout(airTimer); airTimer = 0; scaleAirLabels(); });
+  map.on("zoom", () => { if (!map._animatingZoom) queueAirScale(); });
+  map.on("zoomanim", (e) => queueAirScale(e.zoom)); // animated zoom: size the airspace text for where the zoom is heading
   zoomClasses();
   zoomVar(map.getZoom());
 }

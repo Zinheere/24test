@@ -8,14 +8,15 @@
    calling setBounds(). Tiles are composed onto 256 px canvases because the image's scale is arbitrary (studs per pixel),
    not a power of two. */
 L.TiledMap = L.GridLayer.extend({
-  options: { tileSize: 256, minZoom: -20, maxZoom: 20, noWrap: true, keepBuffer: 3 },
+  // loadBuffer: how many extra tiles to load all round the visible ones, so the map is already there when you pan or zoom. keepBuffer (kept past loadBuffer) is how far beyond that tiles stay on screen.
+  options: { tileSize: 256, minZoom: -20, maxZoom: 20, noWrap: true, loadBuffer: 2, keepBuffer: 4 },
 
   // meta: { w, h, tile, levels, maxLevel, ext, v } from assets/tiles/meta.json; bounds: [[south, west], [north, east]] in Leaflet lat/lng
   initialize(meta, bounds, opts) {
     L.setOptions(this, opts);
     this.meta = meta;
     this._cache = new Map(); // url -> Promise<Image | null>, least recently used last
-    this._cacheMax = Math.max(40, Math.floor(80e6 / (meta.tile * meta.tile * 4))); // about 80 MB of decoded tiles
+    this._cacheMax = Math.max(80, Math.floor(160e6 / (meta.tile * meta.tile * 4))); // about 160 MB of decoded tiles (room for the preloaded ring)
     this.setBounds(bounds);
   },
 
@@ -24,6 +25,12 @@ L.TiledMap = L.GridLayer.extend({
     this.options.bounds = this._b; // GridLayer then skips tiles that fall outside the image
     if (this._map) this.redraw();
     return this;
+  },
+
+  // Leaflet loads only the tiles inside the view; widening that area by loadBuffer tiles on every side preloads the surroundings (and the kept ring in keepBuffer sits outside it).
+  _getTiledPixelBounds(center) {
+    const b = L.GridLayer.prototype._getTiledPixelBounds.call(this, center), pad = (this.options.loadBuffer || 0) * this.getTileSize().x;
+    return L.bounds(b.min.subtract([pad, pad]), b.max.add([pad, pad]));
   },
 
   // pyramid level n (0 = full resolution) is the image halved n times; level n has ceil(w / 2^n) x ceil(h / 2^n) pixels
