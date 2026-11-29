@@ -307,7 +307,7 @@ function buildMap() {
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
   const zoomVar = (z) => { $("map").style.setProperty("--zs", String(Math.pow(2, z))); };
   map.on("zoom", () => zoomVar(map.getZoom()));
-  map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
+  map.on("zoomanim", (e) => { zoomVar(e.zoom); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // animated zoom: size for where the zoom is heading (and re-aim the leader lines at the plane's new size)
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
   // The airspace text and lines are resized in one throttled step per zoom burst (queueAirScale), then exactly once when the zoom ends. Resizing on every event made the big svg
@@ -420,18 +420,30 @@ function tagLineEnd(to) {
   const w = to.w || 60, h = to.h || 14, x = Math.min(Math.max(0, to.dx), to.dx + w), y = Math.min(Math.max(0, to.dy), to.dy + h);
   return to.dx <= 0 && to.dx + w >= 0 && to.dy <= 0 && to.dy + h >= 0 ? null : [x, y];
 }
-function tagLineHtml(to) {
-  const e = tagLineEnd(to);
-  return `<svg class="lbline" width="1" height="1"><line x1="9" y1="9" x2="${e ? 9 + e[0] : 9}" y2="${e ? 9 + e[1] : 9}"/></svg>`;
+// the whole leader line in px from the icon's centre [x1, y1, x2, y2]: it starts on the edge of the aircraft (to.r = how far that is from the centre) and ends on the tag's box;
+// null when the plane and the tag touch or overlap, so there is nothing to draw
+function tagLineGeom(to) {
+  const e = tagLineEnd(to); if (!e) return null;
+  const r = to.r || ICON_SPAN_PX / 2, d = Math.hypot(e[0], e[1]);
+  return d <= r ? null : [e[0] / d * r, e[1] / d * r, e[0], e[1]];
 }
-// measure the tag as drawn and point the line at its nearest edge
+function tagLineHtml(to) {
+  const g = tagLineGeom(to) || [0, 0, 0, 0];
+  return `<svg class="lbline" width="1" height="1"><line x1="${9 + g[0]}" y1="${9 + g[1]}" x2="${9 + g[2]}" y2="${9 + g[3]}"/></svg>`;
+}
+// how far the plane's wingtips are from the icon's centre on screen: the wings are ICON_SPAN_PX wide at normal size and the icon is scaled up as the map zooms in (the same rule as --ps in style.css)
+function iconRadius(lb) {
+  const k = parseFloat(lb.style.getPropertyValue("--k")) || 0, zs = parseFloat($("map").style.getPropertyValue("--zs")) || 0;
+  return ICON_SPAN_PX / 2 * Math.min(80, Math.max(+st.iconSize || 1, zs * k));
+}
+// measure the tag and the plane as drawn, and run the line from the edge of one to the edge of the other
 function layoutTagLine(cs) {
   const to = tagOff.get(cs); if (!to) return;
   const el = markers.get(cs)?.getElement(), lb = el?.querySelector(".lb"), ln = el?.querySelector(".lbline line");
   if (!lb || !ln) return;
-  to.w = lb.offsetWidth; to.h = lb.offsetHeight;
-  const e = tagLineEnd(to);
-  ln.setAttribute("x2", e ? 9 + e[0] : 9); ln.setAttribute("y2", e ? 9 + e[1] : 9);
+  to.w = lb.offsetWidth; to.h = lb.offsetHeight; to.r = iconRadius(lb);
+  const g = tagLineGeom(to) || [0, 0, 0, 0];
+  ln.setAttribute("x1", 9 + g[0]); ln.setAttribute("y1", 9 + g[1]); ln.setAttribute("x2", 9 + g[2]); ln.setAttribute("y2", 9 + g[3]);
 }
 // show the current offset for one aircraft (rebuilding its icon only when the tag changes between default and dragged)
 function applyTag(cs) {
