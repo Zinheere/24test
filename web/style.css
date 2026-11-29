@@ -200,7 +200,7 @@ section[data-pane] { animation:fade .16s ease-out; }
 .apm span { position:absolute; left:16px; top:7px; transform:translateY(-50%); font-size:clamp(11px, calc(11px + var(--zs, 0) * 12px), 34px); line-height:1; font-weight:700; color:#fff; text-shadow:0 0 3px #000,0 0 3px #000,0 0 5px #000; white-space:nowrap; }
 .zl-far .lb i { display:none; }
 .wp { width:8px; height:8px; border-radius:50%; border:1.5px solid var(--fix-color); background:transparent; }
-.wpl { position:absolute; left:10px; top:-3px; font-size:var(--wpl-size, 10px); line-height:1.1; font-weight:700; color:var(--fix-color); opacity:1; text-shadow:none; -webkit-text-stroke:0; white-space:nowrap; }
+.wpl { position:absolute; left:10px; top:-3px; font-size:var(--wpl-size, 10px); line-height:1.1; font-weight:700; color:var(--fix-color); opacity:1; text-shadow:none; -webkit-text-stroke:0.35px rgba(255,255,255,.16); paint-order:stroke fill; white-space:nowrap; }
 
 /* ---------- overlays on the map ---------- */
 #ibar { position:absolute; z-index:1000; top:12px; left:12px; right:62px; max-width:640px; background:var(--glass); border:1px solid var(--line); border-radius:12px; padding:9px 14px; backdrop-filter:blur(8px); box-shadow:var(--shadow); animation:fade .2s ease-out; }
