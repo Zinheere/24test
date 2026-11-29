@@ -110,32 +110,45 @@ const status = () => ({ upstream: S.wsUp, polling: !S.wsUp, stale: { main: isSta
 
 // ---------- flight plan persistence ----------
 const PLANS_FILE = path.join(C.dataDir, "flightplans.json");
-function loadPlans() {
+function writeData(file, value, label) {
   try {
-    const arr = JSON.parse(fs.readFileSync(PLANS_FILE, "utf8"));
-    const now = Date.now();
-    let n = 0;
-    for (const p of arr) {
-      if (p?.robloxName && now - (p.receivedAt || 0) < 6 * 3600000) {
-        S.plans.set(p.robloxName, { ...p, lastSeen: now }); // grace period before the TTL sweep applies
-        n++;
-      }
+    fs.mkdirSync(C.dataDir, { recursive: true });
+    const tmp = file + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(value));
+    fs.renameSync(tmp, file);
+    return true;
+  } catch (e) {
+    console.log(`[${label}] save failed:`, e.message);
+    return false;
+  }
+}
+function readData(file, label) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch (e) {
+    if (e.code !== "ENOENT") console.log(`[${label}] restore failed:`, e.message);
+    return null;
+  }
+}
+function loadPlans() {
+  const arr = readData(PLANS_FILE, "plans");
+  if (arr === null) return;
+  if (!Array.isArray(arr)) { console.log("[plans] restore skipped: expected an array"); return; }
+  const now = Date.now();
+  let n = 0;
+  for (const p of arr) {
+    if (p?.robloxName && now - (p.receivedAt || 0) < 6 * 3600000) {
+      S.plans.set(p.robloxName, { ...p, lastSeen: now }); // grace period before the TTL sweep applies
+      n++;
     }
-    console.log(`[plans] restored ${n} flight plans`);
-  } catch { /* first run or unreadable: start empty */ }
+  }
+  console.log(`[plans] restored ${n} flight plans`);
 }
 function savePlans() {
   if (!plansDirty) return;
-  plansDirty = false;
-  try {
-    fs.mkdirSync(C.dataDir, { recursive: true });
-    const tmp = PLANS_FILE + ".tmp";
-    fs.writeFileSync(tmp, JSON.stringify([...S.plans.values()]));
-    fs.renameSync(tmp, PLANS_FILE);
-  } catch (e) { console.log("[plans] save failed:", e.message); }
+  if (writeData(PLANS_FILE, [...S.plans.values()], "plans")) plansDirty = false;
 }
 setInterval(savePlans, 30000);
-for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { savePlans(); process.exit(0); });
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { savePlans(); savePlaneHistory(); process.exit(0); });
 
 // drop flight plans whose pilot has been gone for FLIGHTPLAN_TTL_MIN
 setInterval(() => {
@@ -147,13 +160,15 @@ setInterval(() => {
   }
 }, 60000);
 
-// ---------- flight tracks (in memory) ----------
+// ---------- flight tracks ----------
 // The history buffer below only reaches back HISTORY_MINUTES, so a long flight would lose its start. Each aircraft's own track is
 // therefore kept for as long as it stays online (capped), and the client asks for it when a flight is selected so the whole trail shows.
 // point = [t, x, y, groundSpeed, flags], flags: 1 = on ground, 2 = emergency
 const TRACK_CAP = 6000; // same as TRAIL_CAP in web/app.js: about 8 h at one point per 5 s
 const TRACK_KEEP_MS = 10 * 60000; // an aircraft that has been gone this long loses its track
 const tracks = { main: new Map(), event: new Map() }; // callsign -> { player, pts, seen }
+const TRACKS_FILE = path.join(C.dataDir, "tracks.json");
+let tracksDirty = false;
 setInterval(() => {
   const now = Date.now();
   for (const sv of ["main", "event"]) {
@@ -168,6 +183,7 @@ setInterval(() => {
         // a different player, or a huge jump, means the callsign was reused: start a new track
         if (!tr || tr.player !== player || (lp && Math.abs(lp[1] - x) + Math.abs(lp[2] - y) > 5000)) { tr = { player, pts: [], seen: now }; m.set(cs, tr); }
         tr.seen = now;
+        tracksDirty = true;
         const n = tr.pts.length, last = tr.pts[n - 1], prev = tr.pts[n - 2];
         const near = (q) => q && Math.abs(q[1] - x) + Math.abs(q[2] - y) < 8;
         // standing still: keep only the first and the latest sample, so a long wait at the gate takes two points but the client can still see how long it lasted
@@ -176,13 +192,15 @@ setInterval(() => {
         if (tr.pts.length > TRACK_CAP) tr.pts.splice(0, tr.pts.length - TRACK_CAP);
       }
     }
-    for (const [cs, tr] of m) if (now - tr.seen > TRACK_KEEP_MS) m.delete(cs);
+    for (const [cs, tr] of m) if (now - tr.seen > TRACK_KEEP_MS) { m.delete(cs); tracksDirty = true; }
   }
 }, C.historyEvery);
 
-// ---------- history buffer (in memory) ----------
+// ---------- replay history buffer ----------
 // frame = { t, a: { callsign: [x, y, alt, hdg, groundSpeed, flags] } }, flags: 1 = on ground, 2 = emergency
 const hist = { main: [], event: [] };
+const HISTORY_FILE = path.join(C.dataDir, "history.json");
+let historyDirty = false;
 setInterval(() => {
   const now = Date.now();
   for (const sv of ["main", "event"]) {
@@ -200,10 +218,40 @@ setInterval(() => {
       ];
     }
     hist[sv].push({ t: now, a });
+    historyDirty = true;
     const cutoff = now - C.historyMin * 60000;
     while (hist[sv].length && hist[sv][0].t < cutoff) hist[sv].shift();
   }
 }, C.historyEvery);
+
+function loadPlaneHistory() {
+  const now = Date.now(), trackData = readData(TRACKS_FILE, "tracks"), historyData = readData(HISTORY_FILE, "history");
+  let trackCount = 0, frameCount = 0;
+  for (const sv of ["main", "event"]) {
+    if (Array.isArray(trackData?.[sv])) for (const entry of trackData[sv]) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue;
+      const [cs, tr] = entry;
+      if (typeof cs !== "string" || !tr || typeof tr.player !== "string" || !Number.isFinite(tr.seen) || !Array.isArray(tr.pts) || now - tr.seen > TRACK_KEEP_MS) continue;
+      const pts = tr.pts.filter((p) => Array.isArray(p) && p.length >= 5 && p.slice(0, 5).every(Number.isFinite)).slice(-TRACK_CAP);
+      if (!pts.length) continue;
+      tracks[sv].set(cs, { player: tr.player, pts, seen: tr.seen });
+      trackCount++;
+    }
+    if (Array.isArray(historyData?.[sv])) {
+      const cutoff = now - C.historyMin * 60000;
+      hist[sv] = historyData[sv].filter((f) => f && Number.isFinite(f.t) && f.t >= cutoff && f.a && typeof f.a === "object" && !Array.isArray(f.a))
+        .slice(-Math.ceil(C.historyMin * 60000 / C.historyEvery));
+      frameCount += hist[sv].length;
+    }
+  }
+  console.log(`[history] restored ${trackCount} tracks and ${frameCount} replay frames`);
+}
+function savePlaneHistory() {
+  if (tracksDirty && writeData(TRACKS_FILE, Object.fromEntries(Object.entries(tracks).map(([sv, map]) => [sv, [...map.entries()]])), "tracks"))
+    tracksDirty = false;
+  if (historyDirty && writeData(HISTORY_FILE, hist, "history")) historyDirty = false;
+}
+setInterval(savePlaneHistory, 30000);
 
 // ---------- upstream: WebSocket ----------
 const backoff = [5000, 10000, 30000];
@@ -398,5 +446,6 @@ http.createServer((req, res) => {
 }).listen(C.port, () => console.log(`[http] http://localhost:${C.port}`));
 
 loadPlans();
+loadPlaneHistory();
 connect();
 bootstrap();

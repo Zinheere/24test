@@ -9,6 +9,10 @@ node_modules/
 # Runtime-persisted data
 data/flightplans.json
 data/flightplans.json.tmp
+data/tracks.json
+data/tracks.json.tmp
+data/history.json
+data/history.json.tmp
 
 # Map tiles are committed on purpose: the host cannot run `npm run tiles` before deploying.
 # Only sharp's leftover pyramid descriptors are ignored.

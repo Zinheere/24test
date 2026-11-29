@@ -41,5 +41,7 @@ The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, a
 ## Deploy
 Needs a Node host (not static hosting). Put a reverse proxy with HTTPS in front and disable response buffering for `/api/stream`. Discord link previews use the Map24 wordmark and description; set `PUBLIC_URL=https://your-app.example.com` if your proxy does not forward the public host and protocol.
 
+Set `DATA_DIR` to durable storage to retain flight plans, aircraft tracks, and replay history across restarts and deployments. Tracks are capped at 6,000 points per aircraft and removed 10 minutes after the aircraft was last seen; replay history is retained for `HISTORY_MINUTES`. The server writes snapshots every 30 seconds and on normal shutdown.
+
 ## Not in v1
-Changed-only aircraft diffs, flight plan persistence.
+Changed-only aircraft diffs.
