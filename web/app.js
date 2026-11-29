@@ -47,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, airspaceDx: 0, airspaceDy: 0, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.png over the map, its opacity and its offset in studs (Dx east, Dy down)
+const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, airspaceDx: 0, airspaceDy: 0, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map, its opacity and its offset in studs (Dx east, Dy down)
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -107,6 +107,26 @@ const fitAirspace = (b) => {
   if (AIR.w && AIR.h) { const cx = (w + e) / 2, half = ((n - s) * (AIR.w / AIR.h)) / 2; w = cx - half; e = cx + half; }
   return [[s - dy, w + dx], [n - dy, e + dx]];
 };
+// The airspace names and frequencies are <text> in the svg. They are drawn at one size in the svg itself, which is far too big once zoomed in, so each one sits in a
+// <g class="air-t"> that style.css scales by --ts (set on #map in buildMap). airTextScale(z) is 1 when zoomed out to about the whole map (AIR_TXT_Z) and gets smaller
+// as you zoom in: AIR_TXT_K = 1 would keep the text one size on screen, lower lets it grow a little. AIR_TXT_MIN stops it vanishing at the deepest zoom.
+const SVG_NS = "http://www.w3.org/2000/svg";
+const AIR_TXT_Z = -4, AIR_TXT_K = 0.8, AIR_TXT_MIN = 0.03;
+const airTextScale = (z) => Math.max(AIR_TXT_MIN, Math.min(1, Math.pow(2, -AIR_TXT_K * (z - AIR_TXT_Z))));
+async function loadAirspaceSvg(target) {
+  try {
+    const res = await fetch("assets/airspace.svg", { cache: "no-cache" });
+    if (!res.ok) return false;
+    const src = new DOMParser().parseFromString(await res.text(), "image/svg+xml").documentElement;
+    const vb = (src.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    if (src.nodeName !== "svg" || vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) return false;
+    src.querySelectorAll("text").forEach((t) => { const g = src.ownerDocument.createElementNS(SVG_NS, "g"); g.setAttribute("class", "air-t"); t.replaceWith(g); g.appendChild(t); });
+    target.setAttribute("viewBox", vb.join(" "));
+    for (const n of [...src.childNodes]) target.appendChild(document.importNode(n, true));
+    AIR.w = vb[2]; AIR.h = vb[3];
+    return true;
+  } catch { return false; } // no svg (or not valid): no overlay
+}
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
 async function loadTileMeta() {
@@ -142,17 +162,16 @@ function buildMap() {
   const tiles = TILES ? new L.TiledMap(TILES, bounds) : null;
   (tiles || overlay).addTo(map);
   mapImage = { overlay, tiles, airspace: null };
-  // Airspace overlay: assets/airspace.png keeps its own proportions (never stretched). It is as tall as the map, as wide as its own shape makes it,
-  // and centred on the map sideways (fitAirspace). It follows the map when the map is moved. It has its own pane above the map and below the trails, and never takes clicks.
+  // Airspace overlay: assets/airspace.svg, drawn inline (so its names and frequencies can be scaled on their own, see airTextScale). It keeps its own proportions
+  // (never stretched), is as tall as the map, as wide as its own shape makes it, and is centred on the map sideways (fitAirspace). It follows the map when the map
+  // is moved. It has its own pane above the map and below the trails, and never takes clicks. The svg is empty until assets/airspace.svg has loaded.
   const spPane = map.createPane("airspace");
   spPane.style.zIndex = 250; spPane.style.pointerEvents = "none";
-  mapImage.airspace = L.imageOverlay("assets/airspace.png", bounds, { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100, alt: "" });
+  const airSvg = document.createElementNS(SVG_NS, "svg");
+  airSvg.setAttribute("preserveAspectRatio", "none");
+  mapImage.airspace = L.svgOverlay(airSvg, bounds, { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100 });
   if (st.airspace) mapImage.airspace.addTo(map);
-  loadImage("assets/airspace.png").then((img) => {
-    if (!img) return;
-    AIR.w = img.naturalWidth; AIR.h = img.naturalHeight;
-    mapImage.airspace.setBounds(fitAirspace(bounds));
-  });
+  loadAirspaceSvg(airSvg).then((ok) => { if (ok) mapImage.airspace.setBounds(fitAirspace(bounds)); });
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
   map.getContainer().dataset.bounds = JSON.stringify(bounds);
@@ -166,7 +185,7 @@ function buildMap() {
   map.on("click", (e) => mapClick(e.latlng));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
-  const zoomVar = (z) => $("map").style.setProperty("--zs", String(Math.pow(2, z)));
+  const zoomVar = (z) => { const s = $("map").style; s.setProperty("--zs", String(Math.pow(2, z))); s.setProperty("--ts", String(airTextScale(z))); }; // --ts = scale for the airspace names and frequencies (see airTextScale)
   map.on("zoom", () => zoomVar(map.getZoom()));
   map.on("zoomanim", (e) => zoomVar(e.zoom)); // animated zoom: size for where the zoom is heading
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
