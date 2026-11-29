@@ -237,18 +237,6 @@ function scaleAirLabels(zoom) {
   }
   for (const l of airLines) l.el.style.strokeWidth = String(l.w * s); // boundary lines get thinner by the same factor as the text, so line and text keep their proportions
 }
-// During a burst of zooming (mouse wheel, pinch) the text is resized at most once every AIR_MIN_GAP_MS, with the newest zoom, and on the next animation frame so it
-// lands between paints. The zoomend handler in buildMap then settles it exactly.
-const AIR_MIN_GAP_MS = 140;
-let airTimer = 0, airQueuedZoom, airLastRun = 0;
-function queueAirScale(zoom) {
-  airQueuedZoom = zoom; // the latest zoom wins
-  if (airTimer) return;
-  airTimer = setTimeout(() => {
-    airTimer = 0; airLastRun = performance.now();
-    requestAnimationFrame(() => scaleAirLabels(map?._animatingZoom ? airQueuedZoom : undefined)); // once the zoom has finished, use the real zoom
-  }, Math.max(0, AIR_MIN_GAP_MS - (performance.now() - airLastRun)));
-}
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
 async function loadTileMeta() {
@@ -324,11 +312,9 @@ function buildMap() {
   map.on("zoomanim", (e) => { zoomVar(e.zoom); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // animated zoom: size for where the zoom is heading (and re-aim the leader lines at the plane's new size)
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
-  // The airspace text and lines are resized in one throttled step per zoom burst (queueAirScale), then exactly once when the zoom ends. Resizing on every event made the big svg
-  // repaint over and over while scrolling, which showed as flashing. 'zoom' events during an animated zoom are skipped: zoomanim already carries the target zoom.
-  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); clearTimeout(airTimer); airTimer = 0; scaleAirLabels(); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
-  map.on("zoom", () => { if (!map._animatingZoom) queueAirScale(); });
-  map.on("zoomanim", (e) => queueAirScale(e.zoom)); // animated zoom: size the airspace text for where the zoom is heading
+  // Changing every SVG label and boundary stroke during Leaflet's animated zoom forces repeated full-layer paints and causes flashing.
+  // Let Leaflet animate the overlay normally, then resize its labels and strokes once the zoom settles.
+  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); scaleAirLabels(); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
   zoomClasses();
   zoomVar(map.getZoom()); bindTagDrag();
 }
@@ -722,7 +708,7 @@ function applyTrails() {
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
 
 // Estimate the sink rate from recent airborne altitude samples when the live feed reports touchdown.
-const LANDING_WINDOW_MS = 12000, LANDING_TAG_CAP = 40;
+const LANDING_WINDOW_MS = 12000;
 function landingFpm(samples, now) {
   const pts = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
   if (pts.length < 2 || pts[pts.length - 1].t - pts[0].t < 2000) return null;
@@ -738,16 +724,17 @@ function landingFpm(samples, now) {
 }
 function syncLandingTags() {
   const relevant = new Set([selected, ME?.callsign].filter(Boolean));
-  for (const [cs, marker] of landingTags) {
-    if (relevant.has(cs)) {
-      if (!landingLayer.hasLayer(marker)) marker.addTo(landingLayer);
-    } else if (landingLayer.hasLayer(marker)) landingLayer.removeLayer(marker);
+  for (const [cs, tags] of landingTags) {
+    const aircraft = cs === selected ? A.get(cs) : cs === ME?.callsign ? ME : null;
+    for (const { marker, player } of tags) {
+      const show = relevant.has(cs) && (!aircraft || player === (aircraft.playerName || ""));
+      if (show && !landingLayer.hasLayer(marker)) marker.addTo(landingLayer);
+      else if (!show && landingLayer.hasLayer(marker)) landingLayer.removeLayer(marker);
+    }
   }
 }
 function addLandingTag(a, fpm) {
   if (!landingLayer || !a.position) return;
-  const old = landingTags.get(a.callsign);
-  if (old) landingLayer.removeLayer(old);
   const value = Math.round(fpm), label = `${value > 0 ? "+" : ""}${value} FPM`;
   const marker = L.marker(ll(a.position), {
     icon: L.divIcon({
@@ -759,15 +746,9 @@ function addLandingTag(a, fpm) {
     interactive: false,
     keyboard: false,
   });
-  landingTags.delete(a.callsign);
-  landingTags.set(a.callsign, marker);
-  while (landingTags.size > LANDING_TAG_CAP) {
-    const removable = [...landingTags].find(([cs]) => cs !== selected && cs !== ME?.callsign);
-    if (!removable) break;
-    const [cs, oldest] = removable;
-    landingLayer.removeLayer(oldest);
-    landingTags.delete(cs);
-  }
+  const tags = landingTags.get(a.callsign) || [];
+  tags.push({ marker, player: a.playerName || "" });
+  landingTags.set(a.callsign, tags);
   syncLandingTags();
 }
 function recordLanding(a, previous, now = Date.now()) {
