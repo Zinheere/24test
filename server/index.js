@@ -7,8 +7,16 @@ import WebSocket from "ws";
 const env = process.env;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
+function configuredPublicUrl(value) {
+  if (!value) return "";
+  const url = new URL(value);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+    throw new Error("PUBLIC_URL must be an origin such as https://map.example.com");
+  return url.origin;
+}
 const C = {
   port: +env.PORT || 3000,
+  publicUrl: configuredPublicUrl(env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || ""),
   wss: env.UPSTREAM_WSS || "wss://24data.ptfs.app/wss",
   rest: env.UPSTREAM_REST || "https://24data.ptfs.app",
   every: +env.BROADCAST_INTERVAL_MS || 1000,
@@ -322,6 +330,17 @@ setInterval(() => {
 // ---------- HTTP ----------
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json" };
 const json = (res, code, body) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+const htmlAttr = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function requestOrigin(req) {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  if (!host) return "";
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  const scheme = forwardedProto === "https" || (!forwardedProto && req.socket.encrypted) ? "https" : "http";
+  try {
+    const url = new URL(`${scheme}://${host}`);
+    return url.username || url.password || url.host.toLowerCase() !== host.toLowerCase() ? "" : url.origin;
+  } catch { return ""; }
+}
 
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
@@ -363,6 +382,13 @@ http.createServer((req, res) => {
   if (!file.startsWith(WEB)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); return res.end("Not found"); }
+    if (rel === "/index.html") {
+      const origin = C.publicUrl || requestOrigin(req);
+      let html = buf.toString("utf8");
+      if (origin) html = html.replace(/__PUBLIC_ORIGIN__/g, htmlAttr(origin));
+      else html = html.replace(/^<meta property="og:url" content="__PUBLIC_ORIGIN__[^"]*">\r?\n/gm, "");
+      buf = Buffer.from(html);
+    }
     const headers = { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" };
     // map tiles never change once written (the page asks for them with ?v=<build time>), so browsers can keep them; meta.json stays fresh
     if (rel.startsWith("/assets/tiles/") && rel !== "/assets/tiles/meta.json") headers["Cache-Control"] = "public, max-age=604800, immutable";

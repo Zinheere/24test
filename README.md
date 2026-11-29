@@ -39,7 +39,7 @@ The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, a
 - `GET /api/health`
 
 ## Deploy
-Needs a Node host (not static hosting). Put a reverse proxy with HTTPS in front and disable response buffering for `/api/stream`.
+Needs a Node host (not static hosting). Put a reverse proxy with HTTPS in front and disable response buffering for `/api/stream`. Discord link previews use the Map24 wordmark and description; set `PUBLIC_URL=https://your-app.example.com` if your proxy does not forward the public host and protocol.
 
 ## Not in v1
 Changed-only aircraft diffs, flight plan persistence.
