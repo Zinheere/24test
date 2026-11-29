@@ -97,6 +97,14 @@ const getBounds = () => {
   return { xMin: b.xMin, xMax: b.xMax, yMin: Math.round(cy - height / 2), yMax: Math.round(cy + height / 2) };
 };
 const loadImage = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+// The airspace picture keeps its own proportions. Given the map's bounds ([[south, west], [north, east]] in Leaflet lat/lng), it returns the bounds that make the
+// airspace exactly as tall as the map, with the width its own shape needs, centred on the map sideways. Until the picture has loaded (AIR.w is 0) it uses the map's bounds.
+const AIR = { w: 0, h: 0 };
+const fitAirspace = (b) => {
+  if (!AIR.w || !AIR.h) return b;
+  const [[s, w], [n, e]] = b, cx = (w + e) / 2, half = ((n - s) * (AIR.w / AIR.h)) / 2;
+  return [[s, cx - half], [n, cx + half]];
+};
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
 async function loadTileMeta() {
@@ -132,15 +140,16 @@ function buildMap() {
   const tiles = TILES ? new L.TiledMap(TILES, bounds) : null;
   (tiles || overlay).addTo(map);
   mapImage = { overlay, tiles, airspace: null };
-  // Airspace overlay: assets/airspace.png is stretched over exactly the same bounds as the map, so it is always the same size and position as the map
-  // (and follows it when the map is moved). It has its own pane above the map and below the trails, and never takes clicks.
+  // Airspace overlay: assets/airspace.png keeps its own proportions (never stretched). It is as tall as the map, as wide as its own shape makes it,
+  // and centred on the map sideways (fitAirspace). It follows the map when the map is moved. It has its own pane above the map and below the trails, and never takes clicks.
   const spPane = map.createPane("airspace");
   spPane.style.zIndex = 250; spPane.style.pointerEvents = "none";
   mapImage.airspace = L.imageOverlay("assets/airspace.png", bounds, { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100, alt: "" });
   if (st.airspace) mapImage.airspace.addTo(map);
-  // the two pictures should have the same shape; if not, the airspace is stretched to fit the map, so say so once
   loadImage("assets/airspace.png").then((img) => {
-    if (img && IMG.w && Math.abs(img.naturalWidth / img.naturalHeight - IMG.w / IMG.h) > 0.01) console.warn(`airspace.png is ${img.naturalWidth}x${img.naturalHeight} but map.png is ${IMG.w}x${IMG.h}: the airspace is being stretched to the map's size. Export both at the same aspect ratio.`);
+    if (!img) return;
+    AIR.w = img.naturalWidth; AIR.h = img.naturalHeight;
+    mapImage.airspace.setBounds(fitAirspace(bounds));
   });
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
