@@ -4,7 +4,7 @@
   --bg:#0d1218; --panel:#131a24; --panel2:#19222f; --line:#253043; --line2:#33425a;
   --fg:#e8edf4; --mute:#8d9ab0; --acc:#4cc2ff; --acc-ink:#04121c;
   --bad:#ff5a5a; --warn:#ffb020; --ok:#3ddc84; --mapbg:#3c5a7e;
-  --glass:linear-gradient(135deg, rgba(255,255,255,.15), rgba(255,255,255,.04)), rgba(13,18,24,.34); --shadow:inset 0 1px 0 rgba(255,255,255,.34), inset 0 -1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.12); /* liquid glass: tint and sheen, and a rim light instead of a drop shadow */
+  --glass:rgba(13,18,24,.84); --shadow:0 8px 26px rgba(0,0,0,.42);
   --r:10px; --r-sm:7px; --ring:0 0 0 3px color-mix(in srgb, var(--acc) 28%, transparent);
 }
 [data-theme="light"] {
@@ -12,7 +12,7 @@
   --bg:#f1f4f8; --panel:#ffffff; --panel2:#f5f7fa; --line:#d9e0ea; --line2:#c3ccd9;
   --fg:#18202b; --mute:#5b697c; --acc:#0a7bc4; --acc-ink:#ffffff;
   --bad:#d92b2b; --warn:#b36b00; --ok:#16864a;
-  --glass:linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.42)), rgba(255,255,255,.12); --shadow:inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.4); /* liquid glass: tint and sheen, and a rim light instead of a drop shadow */
+  --glass:rgba(255,255,255,.9); --shadow:0 8px 26px rgba(20,35,60,.18);
 }
 /* accent colours (Settings → Display). Each has a bright version for dark and a deeper one for light, so text on it stays readable in both.
    The light rules are written to out-rank the dark ones. Blue is the default and needs no attribute. */
@@ -177,13 +177,12 @@ section[data-pane] { animation:fade .16s ease-out; }
    The line is drawn from the icon to the nearest point of the tag. Right-click a tag to put it back. */
 .lb.moved { left:calc(9px + var(--dx, 0px)); top:calc(9px + var(--dy, 0px)); transition:none; }
 .lbline { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
-/* a tag and its connector line share one see-through-ness, --tag-a (set on #map): the tag's tint and the line's stroke both use it, so changing it changes both. The line has no shadow. */
-#map { --tag-a:.5; } [data-theme="light"] #map { --tag-a:.62; }
+/* a tag and its connector line share one see-through-ness, --tag-a (set on #map): the tag's background and the line's stroke both use it, so changing it changes both. The line has no shadow. */
+#map { --tag-a:.72; } [data-theme="light"] #map { --tag-a:.85; }
 .lbline line { stroke:#fff; stroke-opacity:var(--tag-a); stroke-width:1.5; stroke-linecap:round; } /* white in both themes: it is drawn over the map, which is dark blue either way */
 .tagdrag, .tagdrag * { cursor:grabbing !important; }
-/* liquid glass tags: a clear tint at --tag-a with a bright rim on the top edge. There is no backdrop blur here on purpose: every aircraft has a tag, and blurring behind each one on every frame is costly. */
-.lb { background:rgba(10,15,22,var(--tag-a)); border-color:rgba(255,255,255,.24); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); }
-[data-theme="light"] .lb { color:#111; background:rgba(255,255,255,var(--tag-a)); border-color:rgba(255,255,255,.7); box-shadow:inset 0 1px 0 rgba(255,255,255,.9); } [data-theme="light"] .lb i { color:#333; }
+.lb { background:rgba(10,15,22,var(--tag-a)); }
+[data-theme="light"] .lb { color:#111; background:rgba(255,255,255,var(--tag-a)); border-color:rgba(0,0,0,.08); } [data-theme="light"] .lb i { color:#333; }
 @keyframes p { 50% { opacity:.35; } }
 @keyframes pulse { 50% { opacity:.35; } }
 @keyframes fade { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
@@ -227,25 +226,6 @@ section[data-pane] { animation:fade .16s ease-out; }
 /* labels on measured and right-click lines: no pointer arrow, and no fade-in so headings appear the instant the line does */
 .mtip::before { display:none !important; }
 .mtip.leaflet-tooltip { transition:none; }
-
-/* ---------- liquid glass ----------
-   Everything that floats over the map is a see-through pane: it blurs and slightly boosts the colours behind it, has a bright rim along its top edge, and casts no shadow.
-   The look comes from --glass (the tint and sheen) and --shadow (now only the inset rim light), both set at the top of this file for each theme. */
-#ibar, .toast, #mapbtns button, #coords, #replaybar, .mtip, .leaflet-bar, dialog.help[open] { -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%); }
-#ibar, #mapbtns button, #coords, #replaybar, .mtip { border-color:rgba(255,255,255,.2); }
-.toast { border-top-color:rgba(255,255,255,.2); border-right-color:rgba(255,255,255,.2); border-bottom-color:rgba(255,255,255,.2); }
-#mapbtns button:hover { border-color:var(--acc); }
-[data-theme="light"] #ibar, [data-theme="light"] #mapbtns button, [data-theme="light"] #coords, [data-theme="light"] #replaybar, [data-theme="light"] .mtip { border-color:rgba(255,255,255,.7); }
-[data-theme="light"] .toast { border-top-color:rgba(255,255,255,.7); border-right-color:rgba(255,255,255,.7); border-bottom-color:rgba(255,255,255,.7); }
-/* the zoom buttons are one pane, not two: the bar carries the glass and the buttons inside it are clear */
-.leaflet-bar { background:var(--glass); border-color:rgba(255,255,255,.2) !important; }
-[data-theme="light"] .leaflet-bar { border-color:rgba(255,255,255,.7) !important; }
-.leaflet-bar a, .leaflet-bar a:hover { background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none; border-bottom-color:rgba(255,255,255,.18); }
-.leaflet-bar a:hover { background:rgba(255,255,255,.14); }
-/* the shortcuts dialog (opened with ?) is a glass pane over the blurred page, and its sticky header is clear so the text scrolls under it */
-dialog.help[open] { background:var(--glass); border-color:rgba(255,255,255,.2); }
-[data-theme="light"] dialog.help[open] { border-color:rgba(255,255,255,.7); }
-dialog.help .help-head { background:transparent; border-bottom-color:rgba(255,255,255,.18); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
 
 /* ---------- resizable side panel (drag its edge; ux.js) ---------- */
 #sideResize { position:fixed; z-index:1100; top:0; bottom:0; right:var(--side, clamp(330px,26vw,400px)); width:14px; margin-right:-7px; cursor:col-resize; touch-action:none; outline:none; }
@@ -340,42 +320,17 @@ dl.keys dd { margin:0; }
 @media (hover:none) { #coords, #btnHelp { display:none; } }
 
 /* ---------- loading screen (index.html #boot, driven by app.js bootStage / bootDone) ---------- */
-#boot { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; overflow:hidden; cursor:progress;
-  background:radial-gradient(ellipse 80% 70% at 50% 40%, color-mix(in srgb, var(--acc) 11%, var(--bg)) 0%, var(--bg) 66%);
-  transition:opacity .6s ease, transform .6s ease, visibility 0s .6s; animation:bootFail .01s 25s forwards; } /* bootFail: last-resort hide if app.js never runs */
-#boot.done { opacity:0; visibility:hidden; pointer-events:none; transform:scale(1.04); }
+#boot { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; cursor:progress; background:var(--bg);
+  transition:opacity .4s ease, visibility 0s .4s; animation:bootFail .01s 25s forwards; } /* bootFail: last-resort hide if app.js never runs */
+#boot.done { opacity:0; visibility:hidden; pointer-events:none; }
 @keyframes bootFail { to { opacity:0; visibility:hidden; pointer-events:none; } }
-.boot-grid { position:absolute; inset:0; opacity:.32;
-  background-image:linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size:52px 52px; background-position:center;
-  -webkit-mask-image:radial-gradient(circle at 50% 42%, #000 0, transparent 68%); mask-image:radial-gradient(circle at 50% 42%, #000 0, transparent 68%); }
-.boot-card { position:relative; text-align:center; padding:24px; animation:bootRise .7s cubic-bezier(.2,.8,.2,1) both; }
-@keyframes bootRise { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
-
-.radar { position:relative; width:min(58vmin, 290px); aspect-ratio:1; margin:0 auto 30px; border-radius:50%;
-  background:radial-gradient(circle, color-mix(in srgb, var(--acc) 9%, transparent), transparent 70%); }
-.radar .ring { position:absolute; inset:0; border-radius:50%; border:1px solid color-mix(in srgb, var(--acc) 34%, transparent); }
-.radar .r1 { border-color:color-mix(in srgb, var(--acc) 58%, transparent); box-shadow:0 0 46px color-mix(in srgb, var(--acc) 24%, transparent), inset 0 0 34px color-mix(in srgb, var(--acc) 12%, transparent); }
-.radar .r2 { inset:17%; } .radar .r3 { inset:34%; }
-.radar .cross { position:absolute; background:color-mix(in srgb, var(--acc) 22%, transparent); }
-.radar .cross.h { left:0; right:0; top:50%; height:1px; } .radar .cross.v { top:0; bottom:0; left:50%; width:1px; }
-.radar .sweep { position:absolute; inset:0; border-radius:50%; animation:bootSweep 2.8s linear infinite;
-  background:conic-gradient(from 0deg, transparent 0deg, transparent 262deg, color-mix(in srgb, var(--acc) 6%, transparent) 300deg, color-mix(in srgb, var(--acc) 44%, transparent) 360deg); }
-.radar .sweep::after { content:""; position:absolute; left:50%; top:0; bottom:50%; width:2px; margin-left:-1px; border-radius:2px; background:linear-gradient(to top, var(--acc), transparent); }
-@keyframes bootSweep { to { transform:rotate(360deg); } }
-/* each blip lights up as the sweep passes it: delay = its angle (clockwise from the top) / 360 x the 2.8 s turn */
-.radar .blip { position:absolute; width:7px; height:7px; margin:-3.5px 0 0 -3.5px; border-radius:50%; background:var(--acc); opacity:.14; box-shadow:0 0 10px var(--acc); animation:bootBlip 2.8s linear infinite; }
-.radar .b1 { left:68%; top:30%; animation-delay:.33s; } .radar .b2 { left:78%; top:62%; animation-delay:.88s; }
-.radar .b3 { left:32%; top:70%; animation-delay:1.73s; } .radar .b4 { left:40%; top:24%; animation-delay:2.64s; }
-@keyframes bootBlip { 0% { opacity:1; transform:scale(1.7); } 55% { opacity:.2; transform:scale(1); } 100% { opacity:.14; transform:scale(1); } }
-.boot-plane { position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px 0 0 -13px; fill:var(--acc); filter:drop-shadow(0 0 8px color-mix(in srgb, var(--acc) 70%, transparent)); }
-
-.boot-brand { font-size:36px; font-weight:700; letter-spacing:.02em; line-height:1.1; }
+.boot-card { text-align:center; padding:24px; }
+.boot-brand { font-size:28px; font-weight:600; line-height:1.1; }
 .boot-brand i { font-style:normal; color:var(--acc); }
-.boot-sub { margin-top:6px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.26em; color:var(--mute); }
-.boot-bar { width:min(260px, 68vw); height:3px; margin:26px auto 14px; border-radius:3px; background:var(--line); overflow:hidden; }
-.boot-bar b { display:block; height:100%; width:0; border-radius:3px; transition:width .55s cubic-bezier(.3,.7,.2,1);
-  background:linear-gradient(90deg, var(--acc), color-mix(in srgb, var(--acc) 55%, #fff)); box-shadow:0 0 12px var(--acc); }
-.boot-msg { min-height:18px; font-size:12.5px; color:var(--mute); letter-spacing:.02em; }
+.boot-sub { margin-top:4px; font-size:13px; color:var(--mute); }
+.boot-bar { width:min(220px, 68vw); height:2px; margin:22px auto 10px; background:var(--line); overflow:hidden; }
+.boot-bar b { display:block; height:100%; width:0; background:var(--acc); transition:width .3s ease-out; }
+.boot-msg { min-height:18px; font-size:12.5px; color:var(--mute); }
 /* Reduced motion (an OS setting, and on Windows it is on whenever "Show animations" is off) calms the app, but the loading screen is left out: it is the whole point of that screen to move,
    and with this rule applied to it the radar froze and the screen vanished the instant the data arrived. */
 @media (prefers-reduced-motion: reduce) {
