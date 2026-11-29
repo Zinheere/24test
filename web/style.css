@@ -160,6 +160,11 @@ section[data-pane] { animation:fade .16s ease-out; }
    the icon's own transform is taken by its heading rotation. */
 .ac { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); scale:var(--ps); font-size:18px; line-height:18px; text-align:center; width:18px; height:18px; transition:filter .15s, scale .2s; }
 .ac svg { display:block; filter:drop-shadow(0 0 2px rgba(0,0,0,.65)); }
+/* Helicopter icon (heliSvg in app.js): the rotor turns about the mast, at the middle of the 24-unit icon. app.js sets the speed (animation-duration) and the starting angle
+   (animation-delay) on each rotor, so the spin carries on unbroken when the marker's HTML is rebuilt; the duration here is only a fallback. */
+.ac .rotor { transform-box:view-box; transform-origin:12px 12px; animation:rotor .32s linear infinite; }
+@keyframes rotor { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ac .rotor { animation:none; } }
 .ac.emg { animation:p 1s infinite; color:var(--bad) !important; }
 .ac.me { outline:calc(2px / var(--ps, 1)) solid #fff; outline-offset:calc(2px / var(--ps, 1)); border-radius:50%; background:color-mix(in srgb, var(--acc) 30%, transparent); box-shadow:0 0 calc(12px / var(--ps, 1)) color-mix(in srgb, var(--acc) 70%, transparent); }
 .ac.sel { outline:calc(2px / var(--ps, 1)) solid var(--acc); outline-offset:calc(3px / var(--ps, 1)); border-radius:50%; box-shadow:0 0 calc(14px / var(--ps, 1)) color-mix(in srgb, var(--acc) 80%, transparent); }

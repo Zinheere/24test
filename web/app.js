@@ -330,6 +330,29 @@ function visible(a) {
   if ($("fa").checked && a.isOnGround === true) return false;  if (!st.ground && a.isOnGround === true && !(ME && a.callsign === ME.callsign)) return false; // Settings: hide aircraft on the ground (mine always stays)
   return true;
 }
+// Helicopters get their own icon (heliSvg) with a spinning rotor, and are sized by rotor diameter (SPAN_M below). HELI_RE is matched against the aircraft type the feed reports
+// (for example "H135" or "Bell 407"); if a helicopter type is drawn as a plane, add its name here.
+const HELI_RE = /\b(?:h-?\d{2,3}[a-z]?|ec-?\d{3}|as-?\d{3}|ah-?\d{1,2}|uh-?\d{1,2}|ch-?\d{2,3}|mh-?\d{1,2}|r-?(?:22|44|66)|s-?(?:70|76|92)|md-?(?:500|520|600|902)|bell|robinson|sikorsky|eurocopter|heli(?:copter)?|chopper)\b/i;
+const isHeli = (type) => HELI_RE.test(String(type || ""));
+// Top-down helicopter, nose pointing north, same 24 x 24 box as the plane. The rotor disc spans 22 units like a plane's wings, so ICON_SPAN_PX still holds.
+// The rotor (class "rotor", animated in style.css) turns about the mast at 12,12: fast in the air, slowly on the ground. The marker's HTML is rebuilt on every data update, which would
+// restart a CSS animation from zero, so each rotor starts part-way round, at the angle the wall clock says, and the spin carries on unbroken.
+const ROTOR_AIR_S = 0.32, ROTOR_GND_S = 1.6; // seconds per turn
+function heliSvg(gnd) {
+  const T = gnd ? ROTOR_GND_S : ROTOR_AIR_S, delay = (-((Date.now() / 1000) % T)).toFixed(3);
+  return '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.6" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M7.4 6.4V15.6M16.6 6.4V15.6" fill="none" stroke-width="2.1" stroke-linecap="round"/>' // skids, outline
+    + '<path d="M7.4 6.4V15.6M16.6 6.4V15.6M7.4 8.6H16.6M7.4 13.4H16.6" fill="none" stroke="currentColor" stroke-width="0.9" stroke-linecap="round"/>' // skids and cross tubes
+    + '<path d="M11.2 16.4H12.8L12.5 21.6H11.5Z"/>' // tail boom
+    + '<path d="M9.6 20.4L12 19.6L14.4 20.4V21.8L12 21.2L9.6 21.8Z"/>' // tailplane
+    + '<path d="M12 3.4C14.3 3.4 15.7 5.4 15.7 8V12.4C15.7 14.1 14.6 15.2 13.3 15.7L12.9 17.3H11.1L10.7 15.7C9.4 15.2 8.3 14.1 8.3 12.4V8C8.3 5.4 9.7 3.4 12 3.4Z"/>' // cabin
+    + '<path d="M12 4.7C13.3 4.7 14.1 5.8 14.1 7.1H9.9C9.9 5.8 10.7 4.7 12 4.7Z" fill="#000" fill-opacity="0.4" stroke="none"/>' // windscreen
+    + `<g class="rotor" style="animation-duration:${T}s;animation-delay:${delay}s">`
+    + '<circle cx="12" cy="12" r="10.9" fill-opacity="0.12" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.5" stroke-dasharray="2.2 2.2"/>' // rotor disc
+    + '<path d="M12 1.1L12.95 12H11.05ZM12 22.9L11.05 12H12.95ZM1.1 12L12 11.05V12.95ZM22.9 12L12 12.95V11.05Z" fill-opacity="0.85"/>' // four blades
+    + '<circle cx="12" cy="12" r="1.5"/>' // hub
+    + '</g></svg>';
+}
 // top-down plane silhouette, nose pointing north; colour comes from the parent's CSS colour
 // Same 24 x 24 box, 18 px size and 22-unit wingspan as before (so ICON_SPAN_PX below still holds). Slimmer fuselage with a rounded nose, swept wings with engine pods on the leading edge, and swept tailplanes.
 const PLANE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="#000" stroke-width="0.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 1.2C12.85 1.2 13.2 2.3 13.2 3.9V8.5L16.5 10.9C16.5 9.8 17 9.3 17.6 9.3C18.2 9.3 18.7 9.8 18.7 10.9V12.5L23 15.6V17.3L13.2 13.9V18.8L16.4 20.9V22.3L13 21.4C13 22.1 12.6 22.8 12 22.8C11.4 22.8 11 22.1 11 21.4L7.6 22.3V20.9L10.8 18.8V13.9L1 17.3V15.6L5.3 12.5V10.9C5.3 9.8 5.8 9.3 6.4 9.3C7 9.3 7.5 9.8 7.5 10.9L10.8 8.5V3.9C10.8 2.3 11.15 1.2 12 1.2Z"/></svg>';
@@ -339,6 +362,7 @@ const PLANE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="current
 const M_PER_STUD = 1852 / STUDS_PER_NM;
 const ICON_SPAN_PX = 16.5; // how wide the wings are in the 18 px icon (22 of its 24 units)
 const SPAN_M = [
+  [HELI_RE, 12], // helicopters: rotor diameter (the icon's rotor disc spans the same 22 of its 24 units as a plane's wings)
   [/a?380/, 80], [/747/, 68], [/777|a35\d|a34[56]/, 65], [/787|a33\d|a340|a30\d|a310/, 60], [/767/, 52],
   [/e1[79]\d|e-?jet|embraer|erj|crj|\batr|dash|q400|dhc/, 28],
   [/c-?1\d\d|cessna|piper|\bpa-?\d|cirrus|sr2\d|\bda\d\d|king ?air|pc-?12|tbm|baron|bonanza/, 11],
@@ -353,7 +377,8 @@ function spanMetres(type) {
 function acIcon(a) {
   const emg = a.isEmergencyOccuring, gnd = a.isOnGround === true;
   const col = gnd ? "#a3b1c6" : altColor(a.altitude || 0);
-  const cls = "ac" + (emg ? " emg" : "") + (ME && a.callsign === ME.callsign ? " me" : "") + (a.callsign === selected ? " sel" : "");
+  const heli = isHeli(a.aircraftType);
+  const cls = "ac" + (heli ? " heli" : "") + (emg ? " emg" : "") + (ME && a.callsign === ME.callsign ? " me" : "") + (a.callsign === selected ? " sel" : "");
   const k = (spanMetres(a.aircraftType) / M_PER_STUD / ICON_SPAN_PX).toFixed(3); // icon scale per pixel-per-stud; style.css turns it into the size for the current zoom
   let lbl = "";
   if (st.labels !== "off") {
@@ -361,7 +386,7 @@ function acIcon(a) {
     if (st.labels === "full") lbl += `<br><i>${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))}${a.aircraftType ? " · " + esc(a.aircraftType) : ""}</i>`;
     lbl += "</span>";
   }
-  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="--k:${k};color:${col};transform:rotate(${Number(a.heading) || 0}deg)">${PLANE_SVG}</div>${lbl}` });
+  return L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${cls}" style="--k:${k};color:${col};transform:rotate(${Number(a.heading) || 0}deg)">${heli ? heliSvg(gnd) : PLANE_SVG}</div>${lbl}` });
 }
 function rmMarker(cs) { const m = markers.get(cs); if (m) { liveLayer.removeLayer(m); markers.delete(cs); } }
 // Dead reckoning: between server updates each plane keeps moving at its last reported speed and heading.
