@@ -70,7 +70,7 @@ function bootDone() {
 setTimeout(bootDone, 12000);
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map and its opacity
+const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", callsign: "short", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map and its opacity
 Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true }); // iconSize / labelSize: multipliers for plane icons and tags; ground: show aircraft on the ground; tagKeep: remember dragged tag positions
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
@@ -320,9 +320,13 @@ function buildMap() {
 }
 
 // ---------- aircraft rendering ----------
-// Name to show for an aircraft: the callsign from its flight plan when it has one, otherwise the in-game callsign.
+// Name to show for an aircraft: the selected flight-plan callsign when available, otherwise the in-game callsign.
 // (a.callsign stays the in-game one internally because it is the key used for markers, trails and links.)
-function dc(a) { const c = a?.fp?.callsign; return typeof c === "string" && c.trim() && c.trim() !== "N/A" ? c.trim() : String(a?.callsign ?? ""); }
+function dc(a) {
+  const fp = a?.fp, names = st.callsign === "full" ? [fp?.realcallsign, fp?.callsign] : [fp?.callsign, fp?.realcallsign];
+  const c = names.find((name) => typeof name === "string" && name.trim() && name.trim() !== "N/A");
+  return c ? c.trim() : String(a?.callsign ?? "");
+}
 function visible(a) {
   const q = $("q").value.trim().toLowerCase();
   if (q && !(a.callsign.toLowerCase().includes(q) || dc(a).toLowerCase().includes(q) || String(a.playerName || "").toLowerCase().includes(q))) return false;
@@ -929,7 +933,7 @@ function renderFp() {
   const dep = AP[up(fp.departing)], dest = destOf(ME), e = etaTo(ME, dest);
   el.className = "card";
   el.innerHTML = `<b>${esc(up(fp.departing))}</b> → <b>${esc(up(fp.arriving))}</b> · ${esc(fp.flightrules)} · FL${esc(fp.flightlevel)}<br>
-    <span class="mute">${esc(fp.aircraft)} · ${esc(fp.callsign)}</span><br>
+    <span class="mute">${esc(fp.aircraft)} · ${esc(dc(ME))}</span><br>
     <span class="mute">Route:</span> ${esc(fp.route)}
     ${e ? `<hr>Direct ${U.dist(e.d)} · bearing ${pad3(e.brg)}°${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}` : ""}
     ${!dep || !dest ? `<div class="mute small">Place ${!dep ? esc(up(fp.departing)) : ""}${!dep && !dest ? " and " : ""}${!dest ? esc(up(fp.arriving)) : ""} in Tools → Place airports to enable distance and ETA.</div>` : ""}`;
@@ -1408,6 +1412,7 @@ function bindUI() {
   // settings
   bind("setTheme", "theme", "sel", () => { document.documentElement.dataset.theme = st.theme; });
   bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); redrawRcLines(); });
+  bind("setCallsign", "callsign", "sel", () => { drawAll(); if (replay) drawFrame(); afterUpdate(true); });
   // airspace overlay: a switch, an opacity slider (moves live while dragging) and a quick button on the map
   const syncAirspace = () => {
     const o = mapImage?.airspace; if (!o) return;
