@@ -31,7 +31,7 @@ The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, a
 ## Side panel
 - **Drag its inner edge** to make it wider or narrower (taller or shorter on a phone, where it sits under the map). Double-click the edge to reset. With the edge focused, arrow keys resize (Shift = bigger steps). The size is remembered.
 - The **Airports & ATC** tab is one list: every airport with who is on ATC, the ATIS letter and the bearing/distance from you. Filter by *All*, *ATC online* (also hides unstaffed airports on the map) or *My route*. Pick an airport (or click it on the map) to open its card at the top: ATC and queues, ATIS, wind and runway components, inbound and ground traffic. Search matches airport codes and controller names; Enter opens the first match.
-- The **Tools** tab has two halves. *Tools*: measure, replay, share a link, and place airports and waypoints. *Settings*: display, trails, alerts, fuel and planning, account. Every setting saves the moment you change it, and *Reset settings* puts them all back to their defaults.
+- The **Tools** tab has two halves. *Tools*: measure, replay, share a link, and place airports and waypoints. *Settings*: display, trails, alerts, fuel and planning. Every setting saves the moment you change it, and *Reset settings* puts them all back to their defaults.
 
 ## API
 - `GET /api/snapshot?server=main|event`

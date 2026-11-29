@@ -4,7 +4,7 @@
   --bg:#0d1218; --panel:#131a24; --panel2:#19222f; --line:#253043; --line2:#33425a;
   --fg:#e8edf4; --mute:#8d9ab0; --acc:#4cc2ff; --acc-ink:#04121c;
   --bad:#ff5a5a; --warn:#ffb020; --ok:#3ddc84; --mapbg:#3c5a7e;
-  --glass:rgba(13,18,24,.84); --shadow:0 8px 26px rgba(0,0,0,.42);
+  --glass:linear-gradient(135deg, rgba(255,255,255,.15), rgba(255,255,255,.04)), rgba(13,18,24,.34); --shadow:inset 0 1px 0 rgba(255,255,255,.34), inset 0 -1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.12); /* liquid glass: tint and sheen, and a rim light instead of a drop shadow */
   --r:10px; --r-sm:7px; --ring:0 0 0 3px color-mix(in srgb, var(--acc) 28%, transparent);
 }
 [data-theme="light"] {
@@ -12,7 +12,7 @@
   --bg:#f1f4f8; --panel:#ffffff; --panel2:#f5f7fa; --line:#d9e0ea; --line2:#c3ccd9;
   --fg:#18202b; --mute:#5b697c; --acc:#0a7bc4; --acc-ink:#ffffff;
   --bad:#d92b2b; --warn:#b36b00; --ok:#16864a;
-  --glass:rgba(255,255,255,.9); --shadow:0 8px 26px rgba(20,35,60,.18);
+  --glass:linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.42)), rgba(255,255,255,.12); --shadow:inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.4); /* liquid glass: tint and sheen, and a rim light instead of a drop shadow */
 }
 /* accent colours (Settings → Display). Each has a bright version for dark and a deeper one for light, so text on it stays readable in both.
    The light rules are written to out-rank the dark ones. Blue is the default and needs no attribute. */
@@ -122,7 +122,6 @@ input[type=range] { accent-color:var(--acc); }
 .badge.stale { background:#5e3b00; color:#ffcd70; } .badge.off { background:#6b1b1b; color:#ff9a9a; }
 [data-theme="light"] .badge { background:#e3e9f1; color:#33425a; }
 [data-theme="light"] .badge.live { background:#d5f3e1; color:#0e6a38; } [data-theme="light"] .badge.stale { background:#fde9c7; color:#8a5200; } [data-theme="light"] .badge.off { background:#fbd9d9; color:#a32020; }
-.badge-ctl { background:#12452a; color:#7dffb0; padding:1px 8px; border-radius:99px; font-size:11px; margin-left:6px; }
 .card { border:1px solid var(--line); background:var(--panel2); border-radius:var(--r); padding:10px 12px; margin-bottom:8px; }
 .card .big, .big { font-size:16px; font-weight:600; }
 details > summary { cursor:pointer; user-select:none; }
@@ -175,13 +174,16 @@ section[data-pane] { animation:fade .16s ease-out; }
 .lb { font-size:calc(11px * var(--lbs, 1)); line-height:calc(13px * var(--lbs, 1)); }
 .lb i { font-size:calc(10px * var(--lbs, 1)); }
 /* a tag the user has dragged (app.js tagOff): placed by a fixed pixel offset from the icon's centre (--dx, --dy = its top left corner), so it keeps that offset at every zoom and moves with the aircraft.
-   The line is drawn from the icon to the nearest point of the tag. Double-click a tag to put it back. */
+   The line is drawn from the icon to the nearest point of the tag. Right-click a tag to put it back. */
 .lb.moved { left:calc(9px + var(--dx, 0px)); top:calc(9px + var(--dy, 0px)); transition:none; }
 .lbline { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
-.lbline line { stroke:#fff; stroke-opacity:.72; stroke-width:1.5; stroke-linecap:round; filter:drop-shadow(0 0 1px rgba(0,0,0,.25)); } /* white in both themes (it is drawn over the map, which is dark blue either way), and as see-through as the tag: .72 dark, .85 light */
-[data-theme="light"] .lbline line { stroke-opacity:.85; }
+/* a tag and its connector line share one see-through-ness, --tag-a (set on #map): the tag's tint and the line's stroke both use it, so changing it changes both. The line has no shadow. */
+#map { --tag-a:.5; } [data-theme="light"] #map { --tag-a:.62; }
+.lbline line { stroke:#fff; stroke-opacity:var(--tag-a); stroke-width:1.5; stroke-linecap:round; } /* white in both themes: it is drawn over the map, which is dark blue either way */
 .tagdrag, .tagdrag * { cursor:grabbing !important; }
-[data-theme="light"] .lb { color:#111; background:rgba(255,255,255,.85); border-color:rgba(0,0,0,.08); } [data-theme="light"] .lb i { color:#333; }
+/* liquid glass tags: a clear tint at --tag-a with a bright rim on the top edge. There is no backdrop blur here on purpose: every aircraft has a tag, and blurring behind each one on every frame is costly. */
+.lb { background:rgba(10,15,22,var(--tag-a)); border-color:rgba(255,255,255,.24); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); }
+[data-theme="light"] .lb { color:#111; background:rgba(255,255,255,var(--tag-a)); border-color:rgba(255,255,255,.7); box-shadow:inset 0 1px 0 rgba(255,255,255,.9); } [data-theme="light"] .lb i { color:#333; }
 @keyframes p { 50% { opacity:.35; } }
 @keyframes pulse { 50% { opacity:.35; } }
 @keyframes fade { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
@@ -225,6 +227,25 @@ section[data-pane] { animation:fade .16s ease-out; }
 /* labels on measured and right-click lines: no pointer arrow, and no fade-in so headings appear the instant the line does */
 .mtip::before { display:none !important; }
 .mtip.leaflet-tooltip { transition:none; }
+
+/* ---------- liquid glass ----------
+   Everything that floats over the map is a see-through pane: it blurs and slightly boosts the colours behind it, has a bright rim along its top edge, and casts no shadow.
+   The look comes from --glass (the tint and sheen) and --shadow (now only the inset rim light), both set at the top of this file for each theme. */
+#ibar, .toast, #mapbtns button, #coords, #replaybar, .mtip, .leaflet-bar, dialog.help[open] { -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%); }
+#ibar, #mapbtns button, #coords, #replaybar, .mtip { border-color:rgba(255,255,255,.2); }
+.toast { border-top-color:rgba(255,255,255,.2); border-right-color:rgba(255,255,255,.2); border-bottom-color:rgba(255,255,255,.2); }
+#mapbtns button:hover { border-color:var(--acc); }
+[data-theme="light"] #ibar, [data-theme="light"] #mapbtns button, [data-theme="light"] #coords, [data-theme="light"] #replaybar, [data-theme="light"] .mtip { border-color:rgba(255,255,255,.7); }
+[data-theme="light"] .toast { border-top-color:rgba(255,255,255,.7); border-right-color:rgba(255,255,255,.7); border-bottom-color:rgba(255,255,255,.7); }
+/* the zoom buttons are one pane, not two: the bar carries the glass and the buttons inside it are clear */
+.leaflet-bar { background:var(--glass); border-color:rgba(255,255,255,.2) !important; }
+[data-theme="light"] .leaflet-bar { border-color:rgba(255,255,255,.7) !important; }
+.leaflet-bar a, .leaflet-bar a:hover { background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none; border-bottom-color:rgba(255,255,255,.18); }
+.leaflet-bar a:hover { background:rgba(255,255,255,.14); }
+/* the shortcuts dialog (opened with ?) is a glass pane over the blurred page, and its sticky header is clear so the text scrolls under it */
+dialog.help[open] { background:var(--glass); border-color:rgba(255,255,255,.2); }
+[data-theme="light"] dialog.help[open] { border-color:rgba(255,255,255,.7); }
+dialog.help .help-head { background:transparent; border-bottom-color:rgba(255,255,255,.18); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
 
 /* ---------- resizable side panel (drag its edge; ux.js) ---------- */
 #sideResize { position:fixed; z-index:1100; top:0; bottom:0; right:var(--side, clamp(330px,26vw,400px)); width:14px; margin-right:-7px; cursor:col-resize; touch-action:none; outline:none; }

@@ -256,7 +256,7 @@ function parseRunways(text) {
 }
 
 // ---------- state ----------
-let map, server = "main", es = null, mode = null, mpts = [], pending = null, focus = null, replay = null, ACC = {};
+let map, server = "main", es = null, mode = null, mpts = [], pending = null, focus = null, replay = null;
 let mapImage = null, TILES = null; // mapImage: { overlay, tiles }; TILES: tiles/meta.json when the map has been tiled
 let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
 const A = new Map(), markers = new Map(), trails = new Map();
@@ -1076,10 +1076,6 @@ function renderApCard() {
   const link = (a) => `<a class="lnk" data-cs="${esc(a.callsign)}">${esc(dc(a))}</a>`;
   h += `<hr><b>Inbound (${inbound.length})</b>` + (inbound.length ? `<table>${inbound.map(({ a, e }) => `<tr><td>${link(a)}</td><td>${e ? U.dist(e.d) : ""}</td><td>${e?.ete != null ? fmtDur(e.ete) : ""}</td></tr>`).join("")}</table>` : ' <span class="mute">none</span>');
   h += `<br><b>On the ground (${ground.length})</b> ` + (ground.length ? ground.map(link).join(", ") : '<span class="mute">none</span>');
-  if (ACC.controller) {
-    const rows = [...inbound.map((x) => x.a), ...ground].filter((a) => a.fp);
-    h += `<hr><b>Controller board <span class="badge-ctl">Controller</span></b>` + (rows.length ? `<table><tr><th>Call</th><th>Type</th><th>Rules</th><th>FL</th><th>Route</th></tr>${rows.map((a) => `<tr><td>${link(a)}</td><td>${esc(a.aircraftType)}</td><td>${esc(a.fp.flightrules)}</td><td>${esc(a.fp.flightlevel)}</td><td>${esc(up(a.fp.departing))}→${esc(up(a.fp.arriving))}</td></tr>`).join("")}</table>` : ' <span class="mute">no flight plans</span>');
-  }
   el.className = "card apcard"; el.innerHTML = h;
 }
 
@@ -1375,16 +1371,6 @@ function bind(id, key, kind, after) {
     if (after) after();
   });
 }
-function renderAccount() {
-  const el = $("account");
-  if (!ACC.discord) { el.textContent = "Discord login is not configured on this server."; return; }
-  if (!ACC.loggedIn) { el.innerHTML = '<a class="lnk" href="/auth/discord">Log in with Discord</a> <span class="mute">to verify controller status</span>'; return; }
-  el.innerHTML = `${esc(ACC.name)} ${ACC.controller ? '<span class="badge-ctl">Controller</span>' : '<span class="mute">(not a controller)</span>'} · <a class="lnk" href="/auth/logout">Log out</a>`;
-}
-async function loadAccount() {
-  try { ACC = await (await fetch("/api/me")).json(); } catch { ACC = {}; }
-  renderAccount(); if (selectedAp) renderApCard();
-}
 function bindUI() {
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   $("srv").onchange = (e) => { server = e.target.value; selected = null; updateHash(); connect(); };
@@ -1503,5 +1489,4 @@ function bindUI() {
   applyHash(true);
   bootStage("Connecting to live traffic", 88);
   connect();
-  loadAccount();
 })();

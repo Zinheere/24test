@@ -1,7 +1,6 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 
@@ -19,14 +18,7 @@ const C = {
   historyMin: +env.HISTORY_MINUTES || 60,
   historyEvery: +env.HISTORY_INTERVAL_MS || 5000,
   keepAlive: (env.KEEPALIVE_URL || env.RENDER_EXTERNAL_URL || "").replace(/\/$/, ""),
-  discord: {
-    id: env.DISCORD_CLIENT_ID || "",
-    secret: env.DISCORD_CLIENT_SECRET || "",
-    redirect: env.DISCORD_REDIRECT_URI || "",
-  },
-  sessionSecret: env.SESSION_SECRET || crypto.randomBytes(32).toString("hex"),
 };
-const discordOn = !!(C.discord.id && C.discord.secret && C.discord.redirect);
 
 // ---------- state store ----------
 const S = {
@@ -327,58 +319,6 @@ setInterval(() => {
   for (const c of clients) send(c, "status", st); // also acts as the SSE keep-alive
 }, C.every);
 
-// ---------- Discord login (optional) ----------
-const sign = (v) => crypto.createHmac("sha256", C.sessionSecret).update(v).digest("base64url");
-const makeSession = (o) => { const b = Buffer.from(JSON.stringify(o)).toString("base64url"); return `${b}.${sign(b)}`; };
-function readCookie(req, name) {
-  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie || "");
-  return m ? m[1] : null;
-}
-function readSession(req) {
-  const raw = readCookie(req, "sid");
-  if (!raw) return null;
-  const [b, sig] = raw.split(".");
-  if (!b || !sig) return null;
-  const exp = sign(b);
-  if (sig.length !== exp.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(exp))) return null;
-  try {
-    const o = JSON.parse(Buffer.from(b, "base64url").toString());
-    return o.exp > Date.now() ? o : null;
-  } catch { return null; }
-}
-const secureFlag = C.discord.redirect.startsWith("https") ? "; Secure" : "";
-const cookie = (name, val, maxAge) => `${name}=${val}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag}`;
-
-async function discordCallback(req, res, url) {
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  if (!code || !state || state !== readCookie(req, "ostate")) { res.writeHead(400); return res.end("Invalid login state"); }
-  try {
-    const tr = await fetch("https://discord.com/api/oauth2/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: C.discord.id, client_secret: C.discord.secret, grant_type: "authorization_code",
-        code, redirect_uri: C.discord.redirect,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!tr.ok) throw new Error("token " + tr.status);
-    const { access_token } = await tr.json();
-    const ur = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${access_token}` }, signal: AbortSignal.timeout(8000) });
-    if (!ur.ok) throw new Error("user " + ur.status);
-    const u = await ur.json();
-    let controller = false;
-    try { controller = (await getJSON(`/is-controller/${u.id}`)) === true; } catch (e) { console.log("[auth] is-controller:", e.message); }
-    const sid = makeSession({ id: u.id, name: u.global_name || u.username, controller, exp: Date.now() + 7 * 86400000 });
-    res.writeHead(302, { "Set-Cookie": [cookie("sid", sid, 7 * 86400), cookie("ostate", "", 0)], Location: "/" });
-    res.end();
-  } catch (e) {
-    console.log("[auth] failed:", e.message);
-    res.writeHead(502); res.end("Discord login failed");
-  }
-}
-
 // ---------- HTTP ----------
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json" };
 const json = (res, code, body) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -405,25 +345,6 @@ http.createServer((req, res) => {
   if (url.pathname === "/api/track") { // the whole recorded track of one aircraft, for drawing its full trail
     const tr = tracks[server].get(url.searchParams.get("callsign") || "");
     return json(res, 200, tr ? { player: tr.player, interval: C.historyEvery, pts: tr.pts } : { player: "", interval: C.historyEvery, pts: [] });
-  }
-  if (url.pathname === "/api/me") {
-    const s = readSession(req);
-    return json(res, 200, { discord: discordOn, loggedIn: !!s, name: s?.name || null, controller: !!s?.controller });
-  }
-  if (url.pathname === "/auth/discord") {
-    if (!discordOn) { res.writeHead(501); return res.end("Discord login is not configured"); }
-    const state = crypto.randomBytes(16).toString("hex");
-    const q = new URLSearchParams({ client_id: C.discord.id, response_type: "code", redirect_uri: C.discord.redirect, scope: "identify", state });
-    res.writeHead(302, { "Set-Cookie": cookie("ostate", state, 600), Location: `https://discord.com/oauth2/authorize?${q}` });
-    return res.end();
-  }
-  if (url.pathname === "/auth/discord/callback") {
-    if (!discordOn) { res.writeHead(501); return res.end(); }
-    return discordCallback(req, res, url);
-  }
-  if (url.pathname === "/auth/logout") {
-    res.writeHead(302, { "Set-Cookie": cookie("sid", "", 0), Location: "/" });
-    return res.end();
   }
   if (url.pathname === "/api/stream") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
