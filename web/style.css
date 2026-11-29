@@ -183,6 +183,9 @@ section[data-pane] { animation:fade .16s ease-out; }
 .tagdrag, .tagdrag * { cursor:grabbing !important; }
 .lb { background:rgba(10,15,22,var(--tag-a)); }
 [data-theme="light"] .lb { color:#111; background:rgba(255,255,255,var(--tag-a)); border-color:rgba(0,0,0,.08); } [data-theme="light"] .lb i { color:#333; }
+.landing-icon { background:transparent; border:0; overflow:visible; }
+.landing-tag { position:absolute; left:9px; top:-9px; padding:1px 5px; border:1px solid rgba(255,255,255,.24); border-radius:5px; background:rgba(10,15,22,.88); color:#fff; font-size:10px; font-weight:700; line-height:14px; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.55); }
+.landing-tag::before { content:""; position:absolute; left:-9px; top:50%; width:5px; height:5px; transform:translateY(-50%); border:1px solid #fff; border-radius:50%; background:var(--acc); }
 @keyframes p { 50% { opacity:.35; } }
 @keyframes pulse { 50% { opacity:.35; } }
 @keyframes fade { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }

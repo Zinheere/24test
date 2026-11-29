@@ -260,7 +260,8 @@ let map, server = "main", es = null, mode = null, mpts = [], pending = null, foc
 let mapImage = null, TILES = null; // mapImage: { overlay, tiles }; TILES: tiles/meta.json when the map has been tiled
 let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
 const A = new Map(), markers = new Map(), trails = new Map();
-let liveLayer, trailLayer, vecLayer, routeLayer, apLayer, wpLayer, measureLayer, replayLayer;
+const landingSamples = new Map(), landingTags = new Map();
+let liveLayer, trailLayer, landingLayer, vecLayer, routeLayer, apLayer, wpLayer, measureLayer, replayLayer, landingServer = null;
 let lastHeavy = 0, meSeen = false;
 
 // ---------- map ----------
@@ -298,10 +299,10 @@ function buildMap() {
   map.zoomControl.setPosition("bottomright"); // keep the +/- buttons clear of the info bar and the follow/fit buttons
   map.setMaxBounds(L.latLngBounds(bounds).pad(MAX_PAD)); // stop the view drifting miles off the map
   map.options.maxBoundsViscosity = 0.7;
-  wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); routeLayer = L.layerGroup();
+  wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); landingLayer = L.layerGroup(); routeLayer = L.layerGroup();
   vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup(); measureLayer = L.layerGroup();
 
-  [wpLayer, apLayer, trailLayer, routeLayer, vecLayer, liveLayer, measureLayer].forEach((g) => g.addTo(map));
+  [wpLayer, apLayer, trailLayer, landingLayer, routeLayer, vecLayer, liveLayer, measureLayer].forEach((g) => g.addTo(map));
   map.on("click", (e) => mapClick(e.latlng));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
@@ -700,6 +701,59 @@ function applyTrails() {
   }
 }
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
+
+// Estimate the sink rate from recent airborne altitude samples when the live feed reports touchdown.
+const LANDING_WINDOW_MS = 12000, LANDING_TAG_CAP = 40;
+function landingFpm(samples, now) {
+  const pts = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
+  if (pts.length < 2 || pts[pts.length - 1].t - pts[0].t < 2000) return null;
+  const t0 = pts[0].t, meanT = pts.reduce((sum, p) => sum + (p.t - t0), 0) / pts.length;
+  const meanAlt = pts.reduce((sum, p) => sum + p.alt, 0) / pts.length;
+  let covariance = 0, variance = 0;
+  for (const p of pts) {
+    const dt = (p.t - t0) - meanT;
+    covariance += dt * (p.alt - meanAlt);
+    variance += dt * dt;
+  }
+  return variance ? (covariance / variance) * 60000 : null;
+}
+function addLandingTag(a, fpm) {
+  if (!landingLayer || !a.position) return;
+  const old = landingTags.get(a.callsign);
+  if (old) landingLayer.removeLayer(old);
+  const value = Math.round(fpm), label = `${value > 0 ? "+" : ""}${value} FPM`;
+  const marker = L.marker(ll(a.position), {
+    icon: L.divIcon({
+      className: "landing-icon",
+      iconSize: [1, 1],
+      iconAnchor: [0, 0],
+      html: `<span class="landing-tag" title="Touchdown vertical speed">${label}</span>`,
+    }),
+    interactive: false,
+    keyboard: false,
+  }).addTo(landingLayer);
+  landingTags.delete(a.callsign);
+  landingTags.set(a.callsign, marker);
+  while (landingTags.size > LANDING_TAG_CAP) {
+    const [cs, oldest] = landingTags.entries().next().value;
+    landingLayer.removeLayer(oldest);
+    landingTags.delete(cs);
+  }
+}
+function recordLanding(a, previous, now = Date.now()) {
+  let samples = landingSamples.get(a.callsign) || [];
+  if (previous?.isOnGround === false && a.isOnGround === true) {
+    const fpm = landingFpm(samples, now);
+    if (fpm !== null && Number.isFinite(fpm)) addLandingTag(a, fpm);
+  }
+  const altitude = Number(a.altitude);
+  if (a.isOnGround === true) samples = [];
+  else if (Number.isFinite(altitude)) {
+    samples.push({ t: now, alt: altitude });
+    samples = samples.filter((p) => now - p.t <= LANDING_WINDOW_MS);
+  }
+  landingSamples.set(a.callsign, samples);
+}
 
 // Turn rate of each aircraft, worked out from how its heading changes between updates, so the vectors can curve when it turns.
 const TURN_MAX = 8;   // deg/s: anything faster is noise (a standard-rate turn is 3 deg/s)
@@ -1184,23 +1238,30 @@ function afterUpdate(forceHeavy) {
 }
 function applyDelta(d) {
   for (const a of d.upsert || []) {
+    const previous = A.get(a.callsign);
     const wasMe = ME && a.callsign === ME.callsign;
+    recordLanding(a, previous);
     A.set(a.callsign, a); recordTrail(a); noteTurn(a);
     if (visible(a)) drawOne(a); else rmMarker(a.callsign);
     if (wasMe) ME = a;
   }
-  for (const cs of d.remove || []) { A.delete(cs); rmMarker(cs); dropTrail(cs); turns.delete(cs); }
+  for (const cs of d.remove || []) { A.delete(cs); landingSamples.delete(cs); rmMarker(cs); dropTrail(cs); turns.delete(cs); }
   afterUpdate(false);
 }
 function connect() {
+  if (landingServer !== server) {
+    landingLayer.clearLayers(); landingTags.clear(); landingSamples.clear();
+    landingServer = server;
+  }
   if (es) es.close();
   es = new EventSource(`/api/stream?server=${server}`);
   es.addEventListener("snapshot", (e) => {
     const d = JSON.parse(e.data);
     persistTrails(); savedTrails = LS.get(TRAIL_KEY, null); // keep the flights so far: seedTrails() can restore them after the reset below
     A.clear(); turns.clear(); markers.forEach((m) => liveLayer.removeLayer(m)); markers.clear(); trailLayer.clearLayers(); trails.clear(); trailsFor = server;
+    landingSamples.clear();
     if (selected && !d.aircraft.some((a) => a.callsign === selected)) selected = null;
-    for (const a of d.aircraft) { A.set(a.callsign, a); recordTrail(a); noteTurn(a); }
+    for (const a of d.aircraft) { A.set(a.callsign, a); recordLanding(a, null); recordTrail(a); noteTurn(a); }
     atcData = d.controllers || []; atisData = d.atis || []; atclog = d.atclog || [];
     atisCheck(atisData); ME = findMe();
     drawAll(); drawAirports(); renderApList(); renderAtcLog(); setBadge(d.status);
