@@ -71,7 +71,7 @@ setTimeout(bootDone, 12000);
 
 // ---------- settings ----------
 const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", callsign: "short", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map and its opacity
-Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true, fixes: true, fixTextSize: 12 }); // iconSize / labelSize: multipliers for plane icons and tags; fixes: show navigation fixes; fixTextSize: base fix-label size in px
+Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true, fixes: true, fixTextSize: 10 }); // iconSize / labelSize: multipliers for plane icons and tags; fixes: show navigation fixes; fixTextSize: small base fix-label size in px
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -459,10 +459,11 @@ function applyScales() {
   for (const cs of tagOff.keys()) layoutTagLine(cs);
 }
 function applyFixTextSize(size = st.fixTextSize, zoom = map?.getZoom() ?? 0) {
-  const value = Number(size), base = Math.min(18, Math.max(8, Number.isFinite(value) ? value : 12));
+  const value = Number(size), base = Math.min(10, Math.max(8, Number.isFinite(value) ? value : 10));
   const z = Number.isFinite(Number(zoom)) ? Number(zoom) : 0;
-  const scale = Math.max(0.6, 1 - Math.max(0, z + 4) * 0.04);
-  $("map")?.style.setProperty("--wpl-size", `${Math.max(7, base * scale)}px`);
+  const zoomScale = 1 + Math.max(0, z + 4) * 0.035;
+  const rendered = Math.round(Math.min(16, base * zoomScale));
+  $("map")?.style.setProperty("--wpl-size", `${rendered}px`);
   const readout = $("fixTextSizeValue");
   if (readout) readout.textContent = `${Math.round(base)} px`;
 }
@@ -1538,7 +1539,15 @@ function bindUI() {
   bind("setLabelSize", "labelSize", "sel", applyScales);
   bind("setIconSize", "iconSize", "sel", applyScales);
   applyScales();
-  bind("setFixes", "fixes", "chk", drawWaypoints);
+  const syncFixes = () => {
+    $("setFixes").checked = !!st.fixes;
+    $("btnFixes").classList.toggle("on", !!st.fixes);
+    $("btnFixes").setAttribute("aria-pressed", String(!!st.fixes));
+    drawWaypoints();
+  };
+  bind("setFixes", "fixes", "chk", syncFixes);
+  $("btnFixes").onclick = () => { save("fixes", !st.fixes); syncFixes(); };
+  syncFixes();
   bind("setFixTextSize", "fixTextSize", "num", applyFixTextSize);
   $("setFixTextSize").addEventListener("input", (e) => applyFixTextSize(+e.target.value));
   applyFixTextSize();
