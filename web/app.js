@@ -717,6 +717,14 @@ function landingFpm(samples, now) {
   }
   return variance ? (covariance / variance) * 60000 : null;
 }
+function syncLandingTags() {
+  const relevant = new Set([selected, ME?.callsign].filter(Boolean));
+  for (const [cs, marker] of landingTags) {
+    if (relevant.has(cs)) {
+      if (!landingLayer.hasLayer(marker)) marker.addTo(landingLayer);
+    } else if (landingLayer.hasLayer(marker)) landingLayer.removeLayer(marker);
+  }
+}
 function addLandingTag(a, fpm) {
   if (!landingLayer || !a.position) return;
   const old = landingTags.get(a.callsign);
@@ -731,14 +739,17 @@ function addLandingTag(a, fpm) {
     }),
     interactive: false,
     keyboard: false,
-  }).addTo(landingLayer);
+  });
   landingTags.delete(a.callsign);
   landingTags.set(a.callsign, marker);
   while (landingTags.size > LANDING_TAG_CAP) {
-    const [cs, oldest] = landingTags.entries().next().value;
+    const removable = [...landingTags].find(([cs]) => cs !== selected && cs !== ME?.callsign);
+    if (!removable) break;
+    const [cs, oldest] = removable;
     landingLayer.removeLayer(oldest);
     landingTags.delete(cs);
   }
+  syncLandingTags();
 }
 function recordLanding(a, previous, now = Date.now()) {
   let samples = landingSamples.get(a.callsign) || [];
@@ -1023,6 +1034,7 @@ function renderNearest() {
 function selectAircraft(cs, pan) {
   const prev = selected;
   selected = cs; focus = "cs";
+  syncLandingTags();
   const pa = A.get(prev); if (pa) { drawOne(pa); redrawTrail(prev); } // previous flight drops back to its short trail
   const a = A.get(cs);
   if (a) { drawOne(a); redrawTrail(cs); if (pan && a.position) map.panTo(ll(a.position)); } // selected flight shows everything from the gate
@@ -1032,6 +1044,7 @@ function selectAircraft(cs, pan) {
 function deselect() {
   const prev = selected, p = A.get(prev);
   selected = null;
+  syncLandingTags();
   if (p) { drawOne(p); redrawTrail(prev); }
   renderDetail(); drawOverlays(); drawVectors(); updateHash();
 }
@@ -1226,6 +1239,7 @@ function notify(title, body) {
 // ---------- update cycle ----------
 function afterUpdate(forceHeavy) {
   ME = findMe();
+  syncLandingTags();
   $("count").textContent = `${markers.size} of ${A.size} aircraft`;
   if (ME && !meSeen) { meSeen = true; if (st.follow && ME.position) map.setView(ll(ME.position), Math.max(map.getZoom(), -1)); }
   if (!ME) meSeen = false;
