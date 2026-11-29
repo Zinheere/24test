@@ -228,25 +228,14 @@
     f();
   }
 
-  // ---------- Tools tab: a Tools half and a Settings half ----------
-  function toolsNav() {
-    const nav = $("toolsNav"), btns = [...nav.querySelectorAll("button")], panes = [...document.querySelectorAll('section[data-pane="tools"] > div[data-sub]')];
-    const show = (name, persist) => {
-      btns.forEach((b) => { const on = b.dataset.sub === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
-      panes.forEach((p) => { p.hidden = p.dataset.sub !== name; });
-      if (persist) LS.set("toolsSub", name);
-    };
-    btns.forEach((b) => b.addEventListener("click", () => show(b.dataset.sub, true)));
-    nav.addEventListener("keydown", (e) => {
-      const i = btns.indexOf(document.activeElement);
-      if (i < 0 || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
-      const n = btns[(i + (e.key === "ArrowRight" ? 1 : btns.length - 1)) % btns.length];
-      n.focus(); n.click(); e.preventDefault();
+  // ---------- Settings tab: the tools and the settings share one page ----------
+  // A "fill in" link (under a missing airport) belongs to Place airports, which may be folded away: bring the tab forward and open that group.
+  function toolLinks() {
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-fill]")) return;
+      showTab("settings");
+      const d = $("calType")?.closest("details"); if (d) d.open = true;
     });
-    show(LS.get("toolsSub", "tools") === "settings" ? "settings" : "tools", false);
-    // things triggered from elsewhere (the M key, the "fill in" links under Place airports) need the Tools half on screen
-    $("btnMeasure").addEventListener("click", () => show("tools", false));
-    document.addEventListener("click", (e) => { if (e.target.closest("[data-fill]")) show("tools", false); });
   }
 
   // A <select data-seg> becomes a row of buttons. The select stays in the page (hidden) and still does the work, so app.js is unchanged.
@@ -299,6 +288,7 @@
     nstate();
 
     $("btnShortcuts").onclick = () => $("btnHelp").click();
+    $("btnResetTags").onclick = () => { resetTags(); toast("Label positions reset.", "", 2500); };
     $("btnResetSettings").onclick = () => {
       if (!confirm("Put every setting back to its default? Your username, saved airports and waypoints are kept.")) return;
       for (const k of Object.keys(DEFAULTS)) if (k !== "me") { try { localStorage.removeItem("map24." + k); localStorage.removeItem("atc24." + k); } catch { /* storage unavailable */ } }
@@ -311,7 +301,7 @@
     done = true;
     sidebar(); sideResize(); remember(); a11y(); coords(); trailControls();
     help(); theme(); accent(); connection(); headShadow();
-    segmented(); toolsNav(); settings();
+    segmented(); toolLinks(); settings();
   };
   if (window.__uiReady) window.initEnhancements(); // app.js finished before this file loaded
 })();

@@ -163,8 +163,19 @@ section[data-pane] { animation:fade .16s ease-out; }
 .ac.emg { animation:p 1s infinite; color:var(--bad) !important; }
 .ac.me { outline:calc(2px / var(--ps, 1)) solid #fff; outline-offset:calc(2px / var(--ps, 1)); border-radius:50%; background:color-mix(in srgb, var(--acc) 30%, transparent); box-shadow:0 0 calc(12px / var(--ps, 1)) color-mix(in srgb, var(--acc) 70%, transparent); }
 .ac.sel { outline:calc(2px / var(--ps, 1)) solid var(--acc); outline-offset:calc(3px / var(--ps, 1)); border-radius:50%; box-shadow:0 0 calc(14px / var(--ps, 1)) color-mix(in srgb, var(--acc) 80%, transparent); }
-.lb { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); position:absolute; left:calc(23px + (var(--ps) - 1) * 9px); top:-5px; font-size:11px; font-weight:600; line-height:13px; color:#fff; white-space:nowrap; pointer-events:none; background:rgba(10,15,22,.72); padding:1px 6px 2px; border-radius:6px; border:1px solid rgba(255,255,255,.08); transition:left .2s; }
+.lb { --ps: min(80, max(1, calc(var(--zs, 0) * var(--k, 0)))); position:absolute; left:calc(23px + (var(--ps) - 1) * 9px); top:-5px; font-size:11px; font-weight:600; line-height:13px; color:#fff; white-space:nowrap; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; background:rgba(10,15,22,.72); padding:1px 6px 2px; border-radius:6px; border:1px solid rgba(255,255,255,.08); transition:left .2s; }
 .lb i { font-style:normal; font-weight:400; color:#c7d2e0; font-size:10px; }
+/* Settings → Display: --is is the smallest size a plane is drawn at and --lbs scales the tags. Both are set on #map by app.js (applyScales); these come after the rules above so they win. */
+.ac, .lb { --ps: min(80, max(var(--is, 1), calc(var(--zs, 0) * var(--k, 0)))); }
+.lb { font-size:calc(11px * var(--lbs, 1)); line-height:calc(13px * var(--lbs, 1)); }
+.lb i { font-size:calc(10px * var(--lbs, 1)); }
+/* a tag the user has dragged (app.js tagOff): placed by a fixed pixel offset from the icon's centre (--dx, --dy = its top left corner), so it keeps that offset at every zoom and moves with the aircraft.
+   The line is drawn from the icon to the nearest point of the tag. Double-click a tag to put it back. */
+.lb.moved { left:calc(9px + var(--dx, 0px)); top:calc(9px + var(--dy, 0px)); transition:none; }
+.lbline { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
+.lbline line { stroke:rgba(255,255,255,.75); stroke-width:1; stroke-linecap:round; }
+[data-theme="light"] .lbline line { stroke:rgba(0,0,0,.55); }
+.tagdrag, .tagdrag * { cursor:grabbing !important; }
 [data-theme="light"] .lb { color:#111; background:rgba(255,255,255,.85); border-color:rgba(0,0,0,.08); } [data-theme="light"] .lb i { color:#333; }
 @keyframes p { 50% { opacity:.35; } }
 @keyframes pulse { 50% { opacity:.35; } }
@@ -246,9 +257,7 @@ body.resizing #map, body.resizing aside { pointer-events:none; }
 .fpa .ctr { margin-top:6px; }
 
 /* ---------- Tools tab: tools and settings (ux.js) ---------- */
-#toolsNav { margin:12px 0 4px; }
-#toolsNav button { min-height:34px; }
-section[data-pane="tools"] > div[data-sub]:not([hidden]) { animation:fade .16s ease-out; }
+/* Settings tab: the tools come first, then the settings, on one page (index.html) */
 .tcard, .sgrp { border:1px solid var(--line); background:var(--panel2); border-radius:var(--r); margin:10px 0; }
 .tcard { padding:10px 12px 12px; }
 .tcard .thead { display:flex; align-items:center; justify-content:space-between; font-size:13px; }

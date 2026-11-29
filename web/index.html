@@ -63,7 +63,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
       <button data-tab="flight" class="on">Flight</button>
       <button data-tab="traffic">Traffic</button>
       <button data-tab="airports">Airports &amp; ATC</button>
-      <button data-tab="tools">Tools</button>
+      <button data-tab="settings">Settings</button>
     </nav>
   </div>
 
@@ -115,14 +115,10 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     </details>
   </section>
 
-  <section data-pane="tools" hidden>
-    <div id="toolsNav" class="seg" role="tablist" aria-label="Tools or settings">
-      <button type="button" role="tab" data-sub="tools" class="on">Tools</button>
-      <button type="button" role="tab" data-sub="settings">Settings</button>
-    </div>
-
+  <section data-pane="settings" hidden>
     <!-- ===== Tools ===== -->
-    <div data-sub="tools" role="tabpanel">
+    <div data-sub="tools">
+      <h3>Tools</h3>
       <div class="tcard">
         <div class="thead"><b>Measure</b><span class="mute small">Key <kbd>M</kbd></span></div>
         <div class="hint">Click two points on the map to get the distance and the bearing between them.</div>
@@ -173,7 +169,8 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     </div>
 
     <!-- ===== Settings: every change saves the moment it is made ===== -->
-    <div data-sub="settings" role="tabpanel" hidden>
+    <div data-sub="settings">
+      <h3>Settings</h3>
       <div id="savedMsg" class="hint savedmsg" aria-live="polite">Changes save automatically in this browser.</div>
 
       <div class="sgrp">
@@ -185,6 +182,11 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
         <label class="field suf-wrap">Airspace opacity<span class="suf"><input type="range" id="setAirspaceOp" min="5" max="100" step="5" style="width:100%;margin:0"><i></i></span></label>
 
         <div class="field"><label for="setLabels">Aircraft labels</label><select id="setLabels" data-seg><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></div>
+        <div class="field"><label for="setLabelSize">Label size</label><select id="setLabelSize" data-seg><option value="0.85">Small</option><option value="1">Normal</option><option value="1.25">Large</option></select></div>
+        <div class="field"><label for="setIconSize">Plane icon size</label><select id="setIconSize" data-seg><option value="0.75">Small</option><option value="1">Normal</option><option value="1.4">Large</option></select><small class="fh">The smallest size a plane is drawn at. Zoomed in far enough, planes grow to their real size anyway.</small></div>
+        <label class="switch"><span class="sw-text"><b>Show aircraft on the ground</b><small>Turn off to hide parked and taxiing aircraft and clear up busy airports. Your own aircraft always stays visible.</small></span><input type="checkbox" id="setGround"></label>
+        <label class="switch"><span class="sw-text"><b>Remember moved labels</b><small>Drag a callsign tag to move it: a line joins it to its plane and it keeps that offset as the plane moves. Double-click a tag to put it back.</small></span><input type="checkbox" id="setTagKeep"></label>
+        <button id="btnResetTags" type="button" style="margin-bottom:12px">Reset all label positions</button>
         <div class="field"><label for="setVec">Speed vectors</label><select id="setVec" data-seg><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></div>
         <label class="switch"><span class="sw-text"><b>Curve vectors in turns</b><small>Bend each 1 minute vector along the aircraft's current turn instead of drawing it straight.</small></span><input type="checkbox" id="setTurn"></label>
         <label class="field suf-wrap">Airport radius<span class="suf"><input type="number" id="setRadius" min="1" max="30"><i>NM</i></span><small class="fh">How far from an airport an aircraft counts as being at it.</small></label>

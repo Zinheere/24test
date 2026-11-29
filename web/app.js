@@ -71,6 +71,7 @@ setTimeout(bootDone, 12000);
 
 // ---------- settings ----------
 const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map and its opacity
+Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true }); // iconSize / labelSize: multipliers for plane icons and tags; ground: show aircraft on the ground; tagKeep: remember dragged tag positions
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -311,11 +312,11 @@ function buildMap() {
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
   // The airspace text and lines are resized in one throttled step per zoom burst (queueAirScale), then exactly once when the zoom ends. Resizing on every event made the big svg
   // repaint over and over while scrolling, which showed as flashing. 'zoom' events during an animated zoom are skipped: zoomanim already carries the target zoom.
-  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); clearTimeout(airTimer); airTimer = 0; scaleAirLabels(); });
+  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); clearTimeout(airTimer); airTimer = 0; scaleAirLabels(); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
   map.on("zoom", () => { if (!map._animatingZoom) queueAirScale(); });
   map.on("zoomanim", (e) => queueAirScale(e.zoom)); // animated zoom: size the airspace text for where the zoom is heading
   zoomClasses();
-  zoomVar(map.getZoom());
+  zoomVar(map.getZoom()); bindTagDrag();
 }
 
 // ---------- aircraft rendering ----------
@@ -326,7 +327,7 @@ function visible(a) {
   const q = $("q").value.trim().toLowerCase();
   if (q && !(a.callsign.toLowerCase().includes(q) || dc(a).toLowerCase().includes(q) || String(a.playerName || "").toLowerCase().includes(q))) return false;
   if ($("fe").checked && !a.isEmergencyOccuring) return false;
-  if ($("fa").checked && a.isOnGround === true) return false;
+  if ($("fa").checked && a.isOnGround === true) return false;  if (!st.ground && a.isOnGround === true && !(ME && a.callsign === ME.callsign)) return false; // Settings: hide aircraft on the ground (mine always stays)
   return true;
 }
 // top-down plane silhouette, nose pointing north; colour comes from the parent's CSS colour
@@ -356,7 +357,7 @@ function acIcon(a) {
   const k = (spanMetres(a.aircraftType) / M_PER_STUD / ICON_SPAN_PX).toFixed(3); // icon scale per pixel-per-stud; style.css turns it into the size for the current zoom
   let lbl = "";
   if (st.labels !== "off") {
-    lbl = `<span class="lb" style="--k:${k}">${esc(dc(a))}`;
+    const to = tagOff.get(a.callsign); lbl = (to ? tagLineHtml(to) : "") + `<span class="lb${to ? " moved" : ""}" data-cs="${esc(a.callsign)}" style="--k:${k}${to ? `;--dx:${to.dx}px;--dy:${to.dy}px` : ""}">${esc(dc(a))}`; // a dragged tag keeps its pixel offset and leader line through every icon rebuild
     if (st.labels === "full") lbl += `<br><i>${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))}${a.aircraftType ? " · " + esc(a.aircraftType) : ""}</i>`;
     lbl += "</span>";
   }
@@ -389,7 +390,90 @@ function drawOne(a) {
     m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAircraft(cs); });
     markers.set(cs, m);
     setBase(m, a);
-  } else { setBase(m, a); m.setIcon(acIcon(a)); }
+    layoutTagLine(cs);
+  } else { setBase(m, a); m.setIcon(acIcon(a)); layoutTagLine(cs); }
+}
+
+// ---------- draggable callsign tags ----------
+// Drag a tag and it stays where you put it relative to its aircraft: tagOff holds, per callsign, the tag's top left corner in screen pixels from the icon's centre (dx, dy) and its last
+// measured size (w, h). acIcon() writes it into the marker (class "moved", style.css), a leader line is drawn from the icon to the tag, and because the tag lives inside the marker it
+// follows the aircraft on every frame. The marker's HTML is rebuilt on every data update, so the drag itself is tracked here on window, not on the tag element.
+// Double-click a tag to put it back. Dragged positions are kept in this browser while Settings → Display → "Remember moved labels" is on (persistTags), otherwise until the page is reloaded.
+const tagOff = new Map();
+function persistTags() {
+  if (!st.tagKeep) return;
+  LS.set("tags", Object.fromEntries([...tagOff].slice(-300).map(([k, v]) => [k, { dx: v.dx, dy: v.dy }]))); // only the offset is saved; the size is measured again
+}
+if (st.tagKeep) { const saved = LS.get("tags", null); if (saved && typeof saved === "object") for (const [k, v] of Object.entries(saved)) if (isNum(v?.dx) && isNum(v?.dy)) tagOff.set(k, { dx: v.dx, dy: v.dy }); }
+function resetTags() { // Settings → Display → Reset all label positions
+  tagOff.clear(); LS.set("tags", null);
+  for (const cs of [...markers.keys()]) applyTag(cs);
+}
+// Plane icon size and label size (Settings → Display): CSS variables on the map that style.css reads. Dragged tags are measured again, because a bigger tag moves the edge their leader line points at.
+function applyScales() {
+  const m = $("map"); if (!m) return;
+  m.style.setProperty("--is", String(+st.iconSize || 1)); m.style.setProperty("--lbs", String(+st.labelSize || 1));
+  for (const cs of tagOff.keys()) layoutTagLine(cs);
+}
+// where the leader line ends: the point of the tag's box nearest the icon's centre, or null when the centre is inside the box (no line needed)
+function tagLineEnd(to) {
+  const w = to.w || 60, h = to.h || 14, x = Math.min(Math.max(0, to.dx), to.dx + w), y = Math.min(Math.max(0, to.dy), to.dy + h);
+  return to.dx <= 0 && to.dx + w >= 0 && to.dy <= 0 && to.dy + h >= 0 ? null : [x, y];
+}
+function tagLineHtml(to) {
+  const e = tagLineEnd(to);
+  return `<svg class="lbline" width="1" height="1"><line x1="9" y1="9" x2="${e ? 9 + e[0] : 9}" y2="${e ? 9 + e[1] : 9}"/></svg>`;
+}
+// measure the tag as drawn and point the line at its nearest edge
+function layoutTagLine(cs) {
+  const to = tagOff.get(cs); if (!to) return;
+  const el = markers.get(cs)?.getElement(), lb = el?.querySelector(".lb"), ln = el?.querySelector(".lbline line");
+  if (!lb || !ln) return;
+  to.w = lb.offsetWidth; to.h = lb.offsetHeight;
+  const e = tagLineEnd(to);
+  ln.setAttribute("x2", e ? 9 + e[0] : 9); ln.setAttribute("y2", e ? 9 + e[1] : 9);
+}
+// show the current offset for one aircraft (rebuilding its icon only when the tag changes between default and dragged)
+function applyTag(cs) {
+  const m = markers.get(cs), a = A.get(cs), to = tagOff.get(cs); if (!m || !a) return;
+  let lb = m.getElement()?.querySelector(".lb");
+  if (!!to !== !!lb?.classList.contains("moved")) { m.setIcon(acIcon(a)); lb = m.getElement()?.querySelector(".lb"); }
+  if (lb && to) { lb.style.setProperty("--dx", to.dx + "px"); lb.style.setProperty("--dy", to.dy + "px"); }
+  layoutTagLine(cs);
+}
+function bindTagDrag() {
+  const box = map.getContainer(); if (box._tagDrag) return; box._tagDrag = true; // bind once
+  const onTag = (e) => e.target.closest?.(".lb");
+  let drag = null, moved = false;
+  // Leaflet starts a map drag from mousedown / touchstart (and some code from pointerdown), so all three are stopped here, in the capture phase, before they reach the map
+  const down = (e) => {
+    const lb = onTag(e);
+    if (!lb || mode || (e.button != null && e.button !== 0) || !markers.has(lb.dataset.cs)) return;
+    e.stopPropagation();
+    if (e.type !== "pointerdown") return;
+    const r = markers.get(lb.dataset.cs).getElement().getBoundingClientRect(), b = lb.getBoundingClientRect(); // icon box and tag box on screen
+    drag = { cs: lb.dataset.cs, id: e.pointerId, sx: e.clientX, sy: e.clientY, dx0: b.left - (r.left + r.width / 2), dy0: b.top - (r.top + r.height / 2), on: false };
+  };
+  ["pointerdown", "mousedown", "touchstart"].forEach((t) => box.addEventListener(t, down, true));
+  window.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const mx = e.clientX - drag.sx, my = e.clientY - drag.sy;
+    if (!drag.on) { if (Math.hypot(mx, my) < 4) return; drag.on = true; box.classList.add("tagdrag"); } // a small wobble is still a click
+    const prev = tagOff.get(drag.cs);
+    tagOff.set(drag.cs, { dx: Math.round(drag.dx0 + mx), dy: Math.round(drag.dy0 + my), w: prev?.w, h: prev?.h });
+    applyTag(drag.cs);
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.on) { moved = true; setTimeout(() => { moved = false; }, 60); } // the click that follows a drag must not select the aircraft
+    box.classList.remove("tagdrag"); if (drag.on) persistTags(); drag = null;
+  };
+  window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
+  box.addEventListener("click", (e) => { if (moved && onTag(e)) e.stopPropagation(); }, true);
+  box.addEventListener("dblclick", (e) => { // put the tag back (and don't zoom the map)
+    const lb = onTag(e); if (!lb) return;
+    e.stopPropagation(); tagOff.delete(lb.dataset.cs); applyTag(lb.dataset.cs); persistTags();
+  }, true);
 }
 let lastFrame = 0;
 function animateFrame(ts) {
@@ -1220,7 +1304,7 @@ function applyHash(initial) {
 }
 
 // ---------- UI wiring ----------
-function showTab(name) {
+function showTab(name) { if (name === "tools") name = "settings"; // the Tools tab is now part of Settings
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll("section[data-pane]").forEach((s) => { s.hidden = s.dataset.pane !== name; });
 }
@@ -1237,7 +1321,7 @@ function bindKeys() {
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "/") { e.preventDefault(); showTab("traffic"); $("q").focus(); $("q").select(); }
     else if (e.key === "f" || e.key === "F") $("btnFollow").click();
-    else if (e.key === "m" || e.key === "M") { showTab("tools"); $("btnMeasure").click(); }
+    else if (e.key === "m" || e.key === "M") { showTab("settings"); $("btnMeasure").click(); }
     else if (e.key === "0") $("btnFit").click();
   });
 }
@@ -1316,6 +1400,11 @@ function bindUI() {
   syncAirspace();
   bindRightLines(); // right-drag on the map draws a line with headings at both ends
   bind("setLabels", "labels", "sel", drawAll);
+  bind("setLabelSize", "labelSize", "sel", applyScales);
+  bind("setIconSize", "iconSize", "sel", applyScales);
+  applyScales();
+  bind("setGround", "ground", "chk", drawAll);
+  bind("setTagKeep", "tagKeep", "chk", () => { if (st.tagKeep) persistTags(); else LS.set("tags", null); });
   bind("setVec", "vec", "sel", drawVectors);
   bind("setTurn", "turnVec", "chk", drawVectors);
   bind("setTrails", "trails", "chk", applyTrails);
