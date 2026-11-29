@@ -314,15 +314,58 @@ function buildMap() {
 }
 
 // ---------- aircraft rendering ----------
-// Name to show for an aircraft: the selected flight-plan callsign when available, otherwise the in-game callsign.
+// Prefer the flight-plan callsign, expanding known airline codes in full mode; use the in-game callsign only when no plan name exists.
 // (a.callsign stays the in-game one internally because it is the key used for markers, trails and links.)
 const SPOKEN_CALLSIGNS = {
-  AAL: "American", ACA: "Air Canada", AFR: "Air France", ANA: "All Nippon",
-  BAW: "Speedbird", CFG: "Condor", DAL: "Delta", DLH: "Lufthansa",
-  EZY: "Easy", JAL: "Japan Air", JBU: "JetBlue", KLM: "KLM",
-  NAX: "Norwegian", QFA: "Qantas", RYR: "Ryanair", SIA: "Singapore",
-  SWA: "Southwest", THY: "Turkish", UAE: "Emirates", UAL: "United", WZZ: "Wizz Air",
+  // North America
+  AAL: "American", ACA: "Air Canada", ASA: "Alaska", DAL: "Delta", FFT: "Frontier Flight",
+  HAL: "Hawaiian", JBU: "JetBlue", NKS: "Spirit Wings", SWA: "Southwest", UAL: "United",
+  AAY: "Allegiant", SCX: "Sun Country", VXP: "Avelo", WJA: "WestJet", POE: "Porter",
+  JZA: "Jazz", SKW: "Skywest", ENY: "Envoy", RPA: "Brickyard", JIA: "Blue Streak",
+  EDV: "Endeavor", ASH: "Air Shuttle", GJS: "Lindbergh",
+
+  // Cargo
+  FDX: "FedEx", UPS: "UPS", GTI: "Giant", ABX: "ABEX", CKS: "Connie", PAC: "Polar",
+  DHK: "World Express", CJT: "Cargojet", CLX: "Cargolux", NCA: "Nippon Cargo",
+
+  // Latin America
+  AMX: "Aeromexico", VOI: "Volaris", VIV: "Viva", AVA: "Avianca", CMP: "Copa",
+  LAN: "Lan", LPE: "Lan Peru", GLO: "Gol Transportes", AZU: "Azul", ARG: "Argentina",
+
+  // Europe
+  AEA: "Europa", AEE: "Aegean", AFR: "Air France", AUA: "Austrian", BAW: "Speedbird",
+  BAV: "Bamboo", BEL: "Beeline", BTI: "Airbaltic", CFG: "Condor", CSA: "CSA Lines",
+  CTN: "Croatia", DLH: "Lufthansa", EDW: "Edelweiss", EIN: "Shamrock", ELY: "El Al",
+  EWG: "Eurowings", EXS: "Channex", EZY: "Easy", FIN: "Finnair", IBE: "Iberia",
+  IBS: "Iberexpress", ICE: "Iceair", ITY: "Itarrow", KLM: "KLM", LOT: "LOT",
+  NAX: "Nor Shuttle", PGT: "Sunturk", RYR: "Ryanair", SAS: "Scandinavian", SWR: "Swiss",
+  TAP: "Air Portugal", THY: "Turkish", TOM: "Tomjet", TRA: "Transavia", VIR: "Virgin",
+  VLG: "Vueling", WIF: "Wideroe", WZZ: "Wizzair", ASL: "Air Serbia", ROT: "Tarom",
+  AFL: "Aeroflot", SBI: "Siberian Airlines",
+
+  // Middle East & Africa
+  ETD: "Etihad", UAE: "Emirates", QTR: "Qatari", GFA: "Gulf Air", SVA: "Saudia",
+  OMA: "Oman", KAC: "Kuwait", RJA: "Royal Jordanian", MEA: "Cedar Jet", MSR: "Egyptair",
+  ETH: "Ethiopian", SAA: "Springbok", KQA: "Kenya", RAM: "Royalair Maroc",
+  DAH: "Air Algerie", TAR: "Tunair",
+
+  // South Asia
+  AIC: "Air India", AXB: "Express India", IGO: "Ifly", SEJ: "Spicejet", AKJ: "Akasa Air",
+  PIA: "Pakistan",
+
+  // East & Southeast Asia
+  ANA: "All Nippon", JAL: "Japan Air", APJ: "Air Peach", KAL: "Korean Air",
+  AAR: "Asiana", JNA: "Air Jin", TWB: "Tway Air", CCA: "Air China", CES: "China Eastern",
+  CSN: "China Southern", CHH: "Hainan", CSZ: "Shenzhen Air", CXA: "Xiamen Air",
+  CSC: "Sichuan", CAL: "Dynasty", EVA: "EVA", CPA: "Cathay", HKE: "Express",
+  CRK: "Bauhinia", SIA: "Singapore", MAS: "Malaysian", AXM: "Wild Orchid", THA: "Thai",
+  AIQ: "Thai Asia", VJC: "Vietjet", HVN: "Vietnam Airlines", GIA: "Indonesia",
+  LNI: "Lion Inter", CEB: "Cebu", PAL: "Philippine", RBA: "Brunei", MGL: "Mongol Air",
+
+  // Oceania
+  QFA: "Qantas", JST: "Jetstar", VOZ: "Velocity", ANZ: "New Zealand", FJI: "Fiji",
 };
+
 function spokenCallsign(value) {
   if (typeof value !== "string" || !value.trim() || value.trim() === "N/A") return null;
   const raw = value.trim(), coded = /^([A-Z]{3})[\s-]?(\d[\dA-Z]*)$/i.exec(raw);
@@ -334,7 +377,7 @@ function spokenCallsign(value) {
 }
 function dc(a) {
   const fp = a?.fp, names = st.callsign === "full"
-    ? [spokenCallsign(fp?.callsign), fp?.realcallsign, fp?.callsign]
+    ? [spokenCallsign(fp?.callsign), fp?.callsign, fp?.realcallsign]
     : [fp?.callsign, fp?.realcallsign];
   const c = names.find((name) => typeof name === "string" && name.trim() && name.trim() !== "N/A");
   return c ? c.trim() : String(a?.callsign ?? "");
