@@ -47,7 +47,7 @@ const fmtZ = (ms) => new Date(ms).toISOString().slice(11, 16) + "Z";
 const fmtZs = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 
 // ---------- settings ----------
-const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace: show assets/airspace.png over the map
+const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, airspaceDx: 0, airspaceDy: 0, units: "av", labels: "full", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 5, proxNm: 3, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.png over the map, its opacity and its offset in studs (Dx east, Dy down)
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -98,12 +98,14 @@ const getBounds = () => {
 };
 const loadImage = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 // The airspace picture keeps its own proportions. Given the map's bounds ([[south, west], [north, east]] in Leaflet lat/lng), it returns the bounds that make the
-// airspace exactly as tall as the map, with the width its own shape needs, centred on the map sideways. Until the picture has loaded (AIR.w is 0) it uses the map's bounds.
+// airspace exactly as tall as the map, with the width its own shape needs, centred on the map sideways, then moved by the saved offset (Settings → Display:
+// airspaceDx studs to the east, airspaceDy studs down). Until the picture has loaded (AIR.w is 0) it uses the map's bounds.
 const AIR = { w: 0, h: 0 };
 const fitAirspace = (b) => {
-  if (!AIR.w || !AIR.h) return b;
-  const [[s, w], [n, e]] = b, cx = (w + e) / 2, half = ((n - s) * (AIR.w / AIR.h)) / 2;
-  return [[s, cx - half], [n, cx + half]];
+  const dx = +st.airspaceDx || 0, dy = +st.airspaceDy || 0; // lat = -y, so moving down (+y) lowers the latitude
+  let [[s, w], [n, e]] = b;
+  if (AIR.w && AIR.h) { const cx = (w + e) / 2, half = ((n - s) * (AIR.w / AIR.h)) / 2; w = cx - half; e = cx + half; }
+  return [[s - dy, w + dx], [n - dy, e + dx]];
 };
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
@@ -1169,6 +1171,13 @@ function bindUI() {
   $("setAirspaceOp").addEventListener("input", (e) => mapImage?.airspace?.setOpacity((+e.target.value || 0) / 100));
   $("btnAirspace").onclick = () => { save("airspace", !st.airspace); syncAirspace(); };
   syncAirspace();
+  // moving the airspace: studs down (Dy) and east (Dx). The picture follows while typing or nudging; the value is saved when the box loses focus or Enter is pressed.
+  const placeAirspace = () => { if (mapImage?.airspace) mapImage.airspace.setBounds(fitAirspace(JSON.parse(map.getContainer().dataset.bounds))); };
+  for (const [id, key] of [["setAirspaceDy", "airspaceDy"], ["setAirspaceDx", "airspaceDx"]]) {
+    bind(id, key, "num", placeAirspace);
+    $(id).addEventListener("input", (e) => { st[key] = +e.target.value || 0; placeAirspace(); });
+  }
+  placeAirspace();
   bindRightLines(); // right-drag on the map draws a line with headings at both ends
   bind("setLabels", "labels", "sel", drawAll);
   bind("setVec", "vec", "sel", drawVectors);

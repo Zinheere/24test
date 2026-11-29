@@ -164,6 +164,11 @@
         <div class="field"><label for="setUnits">Units</label><select id="setUnits" data-seg><option value="av">ft · kt · NM</option><option value="met">m · km/h · km</option></select></div>
         <label class="switch"><span class="sw-text"><b>Airspace overlay</b><small>Draws the airspace picture over the map, as tall as the map and centred, keeping its own proportions.</small></span><input type="checkbox" id="setAirspace"></label>
         <label class="field suf-wrap">Airspace opacity<span class="suf"><input type="range" id="setAirspaceOp" min="5" max="100" step="5" style="width:100%;margin:0"><i></i></span></label>
+        <div class="grid2">
+          <label class="field suf-wrap">Airspace down<span class="suf"><input type="number" id="setAirspaceDy" step="250"><i>studs</i></span></label>
+          <label class="field suf-wrap">Airspace east<span class="suf"><input type="number" id="setAirspaceDx" step="250"><i>studs</i></span></label>
+        </div>
+        <small class="fh" style="margin:-4px 0 12px">Positive moves the airspace down or east, negative moves it up or west. The arrow keys inside the box nudge it by 250.</small>
         <div class="field"><label for="setLabels">Aircraft labels</label><select id="setLabels" data-seg><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></div>
         <div class="field"><label for="setVec">Speed vectors</label><select id="setVec" data-seg><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></div>
         <label class="switch"><span class="sw-text"><b>Curve vectors in turns</b><small>Bend each 1 minute vector along the aircraft's current turn instead of drawing it straight.</small></span><input type="checkbox" id="setTurn"></label>
