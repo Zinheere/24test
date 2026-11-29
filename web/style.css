@@ -215,6 +215,7 @@ section[data-pane] { animation:fade .16s ease-out; }
 #mapbtns button.on { background:var(--acc); }
 #coords { position:absolute; z-index:999; right:58px; bottom:17px; padding:2px 9px; border-radius:99px; background:var(--glass); border:1px solid var(--line); color:var(--mute); font-variant-numeric:tabular-nums; cursor:copy; backdrop-filter:blur(6px); } /* just left of the zoom buttons (bottom right) and level with the lower one */
 #coords:hover { color:var(--fg); border-color:var(--acc); }
+#appVersion { position:absolute; z-index:999; left:12px; bottom:17px; padding:2px 7px; border-radius:99px; background:var(--glass); border:1px solid var(--line); font-variant-numeric:tabular-nums; backdrop-filter:blur(6px); pointer-events:none; }
 #replaybar { position:absolute; z-index:1000; left:12px; right:12px; bottom:12px; display:flex; gap:8px; align-items:center; background:var(--glass); backdrop-filter:blur(8px); border:1px solid var(--line); border-radius:12px; padding:8px 10px; box-shadow:var(--shadow); }
 #replaybar[hidden], #ibar[hidden] { display:none; }
 #replaybar input[type=range] { flex:1; } #replaybar select { width:auto; margin:0; min-height:34px; }

@@ -7,6 +7,7 @@ import WebSocket from "ws";
 const env = process.env;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 function configuredPublicUrl(value) {
   if (!value) return "";
   const url = new URL(value);
@@ -433,6 +434,7 @@ http.createServer((req, res) => {
     if (rel === "/index.html") {
       const origin = C.publicUrl || requestOrigin(req);
       let html = buf.toString("utf8");
+      html = html.replace(/__APP_VERSION__/g, htmlAttr(`v${APP_VERSION}`));
       if (origin) html = html.replace(/__PUBLIC_ORIGIN__/g, htmlAttr(origin));
       else html = html.replace(/^<meta property="og:url" content="__PUBLIC_ORIGIN__[^"]*">\r?\n/gm, "");
       buf = Buffer.from(html);
