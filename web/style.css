@@ -62,12 +62,7 @@ aside::-webkit-scrollbar { width:10px; } aside::-webkit-scrollbar-thumb { backgr
 .leaflet-overlay-pane svg { shape-rendering:geometricPrecision; }
 .leaflet-image-layer { image-rendering:auto; }
 /* airspace overlay (assets/airspace.svg, drawn inline): the names and frequencies shrink as you zoom in. --ts is set on #map by app.js (airTextScale). */
-.leaflet-airspace-pane svg { max-width:none !important; max-height:none !important; shape-rendering:geometricPrecision; }
-.leaflet-airspace-pane .air-t { transform-box:fill-box; transform-origin:50% 50%; transform:scale(var(--ts, 1)); }
-/* each block of names and frequencies is scaled as one (app.js groupAirText), so the gaps inside it stay in proportion. Once it would be too small to read it is taken off (.air-tiny on #map). */
-.air-tiny .leaflet-airspace-pane .air-t { visibility:hidden; }
-/* airspace lines: --lw (svg units, set on #map by app.js airLineUnits) makes them thinner on screen as you zoom in. It beats the stroke-width written into each path in the svg. */
-.leaflet-airspace-pane path { stroke-width:var(--lw, 32) !important; }
+.leaflet-airspace-pane img { max-width:none !important; max-height:none !important; }
 aside { background:var(--panel); border-left:1px solid var(--line); overflow-y:auto; padding:0 14px 14px; padding-bottom:max(14px, env(safe-area-inset-bottom)); }
 .aside-head { position:sticky; top:0; z-index:6; background:var(--panel); margin:0 -14px 6px; padding:12px 14px 0; border-bottom:1px solid var(--line); transition:box-shadow .15s; }
 .aside-head.scrolled { box-shadow:0 8px 14px -10px rgba(0,0,0,.55); }
@@ -348,8 +343,4 @@ dl.keys dd { margin:0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }
-/* The loading radar is the one thing that keeps moving when the system asks for reduced motion (the rule above stops every animation, so the sweep sat still). It is slow, small and the screen
-   is only up for a few seconds. Everything else on the loading screen still obeys the setting. */
-@media (prefers-reduced-motion: reduce) {
-  .radar .sweep, .radar .blip { animation-duration:2.8s !important; animation-iteration-count:infinite !important; }
-}
+
