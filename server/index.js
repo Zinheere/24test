@@ -8,6 +8,8 @@ const env = process.env;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+const historyMin = env.HISTORY_MINUTES == null || env.HISTORY_MINUTES.trim() === "" ? Infinity : Number(env.HISTORY_MINUTES);
+if (!(historyMin > 0)) throw new Error("HISTORY_MINUTES must be a positive number when set");
 function configuredPublicUrl(value) {
   if (!value) return "";
   const url = new URL(value);
@@ -24,7 +26,7 @@ const C = {
   stale: +env.STALE_AFTER_MS || 10000,
   fpTtl: (+env.FLIGHTPLAN_TTL_MIN || 30) * 60000,
   dataDir: env.DATA_DIR || path.join(ROOT, "data"),
-  historyMin: +env.HISTORY_MINUTES || 60,
+  historyMin,
   historyEvery: +env.HISTORY_INTERVAL_MS || 5000,
   keepAlive: (env.KEEPALIVE_URL || env.RENDER_EXTERNAL_URL || "").replace(/\/$/, ""),
 };
@@ -163,7 +165,7 @@ setInterval(() => {
 }, 60000);
 
 // ---------- flight tracks ----------
-// The history buffer below only reaches back HISTORY_MINUTES, so a long flight would lose its start. Each aircraft's own track is
+// When HISTORY_MINUTES is set, the history buffer is capped; each aircraft's own track is
 // therefore kept for as long as it stays online (capped), and the client asks for it when a flight is selected so the whole trail shows.
 // point = [t, x, y, groundSpeed, flags], flags: 1 = on ground, 2 = emergency
 const TRACK_CAP = 6000; // same as TRAIL_CAP in web/app.js: about 8 h at one point per 5 s
@@ -294,8 +296,8 @@ function loadPlaneHistory() {
     }
     if (Array.isArray(historyData?.[sv])) {
       const cutoff = now - C.historyMin * 60000;
-      hist[sv] = historyData[sv].filter((f) => f && Number.isFinite(f.t) && f.t >= cutoff && f.a && typeof f.a === "object" && !Array.isArray(f.a))
-        .slice(-Math.ceil(C.historyMin * 60000 / C.historyEvery));
+      const frames = historyData[sv].filter((f) => f && Number.isFinite(f.t) && f.t >= cutoff && f.a && typeof f.a === "object" && !Array.isArray(f.a));
+      hist[sv] = Number.isFinite(C.historyMin) ? frames.slice(-Math.ceil(C.historyMin * 60000 / C.historyEvery)) : frames;
       frameCount += hist[sv].length;
     }
     if (Array.isArray(historyData?.landings?.[sv])) {
@@ -467,11 +469,16 @@ http.createServer((req, res) => {
     });
   if (url.pathname === "/api/snapshot") { if (!base[server].size) rebuildBase(server); return json(res, 200, snapshot(server)); }
   if (url.pathname === "/api/history") {
+    const now = Date.now(), sinceParam = url.searchParams.get("since"), untilParam = url.searchParams.get("until");
     const minutes = Math.min(+url.searchParams.get("minutes") || 30, C.historyMin);
+    const requestedSince = sinceParam == null ? now - minutes * 60000 : Number(sinceParam);
+    const requestedUntil = untilParam == null ? now : Number(untilParam);
+    if (!Number.isFinite(requestedSince) || !Number.isFinite(requestedUntil) || requestedSince > requestedUntil)
+      return json(res, 400, { error: "Invalid replay time range" });
+    const since = Math.max(requestedSince, now - C.historyMin * 60000);
     const step = Math.max(1, +url.searchParams.get("step") || 1);
-    const since = Date.now() - minutes * 60000;
-    const frames = hist[server].filter((f) => f.t >= since).filter((_, i) => i % step === 0);
-    const landings = landingHistory[server].filter((item) => item.t >= since);
+    const frames = hist[server].filter((f) => f.t >= since && f.t <= requestedUntil).filter((_, i) => i % step === 0);
+    const landings = landingHistory[server].filter((item) => item.t >= since && item.t <= requestedUntil);
     return json(res, 200, { interval: C.historyEvery * step, frames, landings });
   }
   if (url.pathname === "/api/track") { // the whole recorded track of one aircraft, for drawing its full trail

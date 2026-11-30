@@ -117,8 +117,13 @@ function mergeConfig() {
   }
   for (const src of [baseWP, cal.waypoints]) for (const [k, v] of Object.entries(src)) if (okPt(v)) WP[k.toUpperCase()] = v;
 }
+function stationFrequency(icao, position) {
+  const code = up(icao), frequency = APINFO[code]?.stations?.[position];
+  if (frequency || position !== "CTR") return frequency;
+  return Object.values(APINFO).find((info) => info.stations?.CTR && (info.topDowns || []).some((child) => up(child) === code))?.stations?.CTR;
+}
 function stationLabel(icao, position) {
-  const frequency = APINFO[up(icao)]?.stations?.[position];
+  const frequency = stationFrequency(icao, position);
   return `<b>${esc(position)}</b>${frequency ? ` <span class="mute small">${esc(frequency)}</span>` : ""}`;
 }
 async function loadConfig() {
@@ -1139,7 +1144,10 @@ function renderApCard() {
   const el = $("apCard"), icao = selectedAp;
   el.hidden = !icao;
   if (!icao) { el.innerHTML = ""; return; }
-  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}).sort(), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao);
+  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {});
+  if (stationFrequency(icao, "CTR") && !stations.includes("CTR")) stations.push("CTR");
+  stations.sort();
+  const atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao);
   const ctrIndex = ctl.findIndex((p) => p.position === "CTR");
   const remoteCtr = (info?.ctrControllers || []).map((code) => atcData.find((p) => up(p.airport) === up(code) && p.position === "CTR" && p.holder)).find(Boolean);
   if (remoteCtr && (ctrIndex < 0 || !ctl[ctrIndex].holder)) {
@@ -1346,16 +1354,27 @@ function connect() {
 async function loadReplay() {
   $("rpInfo").textContent = "Loading…";
   try {
-    const j = await (await fetch(`/api/history?server=${server}&minutes=${$("rpMinutes").value}`)).json();
-    if (!j.frames.length) { $("rpInfo").textContent = "No history yet. The buffer fills while the server is running."; return; }
+    const from = $("rpFrom").value, to = $("rpTo").value;
+    const since = from ? new Date(from).getTime() : 0, until = to ? new Date(to).getTime() : Date.now();
+    if (!Number.isFinite(since) || !Number.isFinite(until) || since > until) {
+      $("rpInfo").textContent = "Choose a valid time range.";
+      return;
+    }
+    const query = new URLSearchParams({ server, since: String(since), until: String(until) });
+    const response = await fetch(`/api/history?${query}`);
+    if (!response.ok) throw new Error(`History request failed (${response.status})`);
+    const j = await response.json();
+    if (!j.frames.length) { $("rpInfo").textContent = "No frames are available in that time range."; return; }
     exitReplay(true);
     replay = { frames: j.frames, i: j.frames.length - 1, timer: null, interval: j.interval };
     [liveLayer, trailLayer, vecLayer].forEach((g) => map.removeLayer(g)); replayLayer.addTo(map);
     $("rpSlider").max = j.frames.length - 1; $("rpSlider").value = replay.i;
     $("replaybar").hidden = false; $("rpPlay").textContent = "▶";
     $("rpInfo").textContent = `${j.frames.length} frames loaded.`;
+    $("btnReplay").classList.add("on");
+    $("replayControls").hidden = true; $("btnReplay").setAttribute("aria-expanded", "false");
     drawFrame();
-  } catch (e) { $("rpInfo").textContent = "Could not load history."; }
+  } catch (e) { $("rpInfo").textContent = e instanceof Error ? e.message : "Could not load history."; }
 }
 function drawFrame() {
   if (!replay) return;
@@ -1385,6 +1404,7 @@ function exitReplay(silent) {
   map.removeLayer(replayLayer); replayLayer.clearLayers();
   [trailLayer, vecLayer, liveLayer].forEach((g) => g.addTo(map));
   $("replaybar").hidden = true;
+  $("btnReplay").classList.remove("on");
   if (!silent) { drawAll(); $("rpInfo").textContent = ""; }
 }
 
@@ -1534,6 +1554,12 @@ function bindUI() {
   };
 
   // replay / share
+  const replayControls = $("replayControls");
+  $("btnReplay").onclick = () => {
+    replayControls.hidden = !replayControls.hidden;
+    $("btnReplay").setAttribute("aria-expanded", String(!replayControls.hidden));
+  };
+  $("rpClose").onclick = () => { replayControls.hidden = true; $("btnReplay").setAttribute("aria-expanded", "false"); };
   $("rpLoad").onclick = loadReplay;
   $("rpPlay").onclick = toggleReplayPlay;
   $("rpLive").onclick = () => exitReplay(false);

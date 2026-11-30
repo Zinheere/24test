@@ -2,7 +2,7 @@
   "_help": "Stud coordinates use the same system as the API (x east, y south; -y is north). Edit this file directly to add or correct airport positions. Runway ids derive their heading from the number (09 = 90°, 27L = 270°) unless you give an explicit heading. Airport entries may also include name, iata, stations (position-to-frequency), ctrControllers (CTR station codes that control this airport), and topDowns (airports controlled top-down by this airport's CTR).",
   "bounds": { "xMin": -49237, "xMax": 47148, "yMin": -45883, "yMax": 46147 },
   "airports": {
-    "IBAR": { "x": null, "y": null, "runways": ["06", "24"], "name": "Barra", "iata": "BRR", "stations": { "TWR": "118.750" }, "topDowns": [] },
+    "IBAR": { "x": 27637, "y": 37983, "runways": ["06", "24"], "name": "Barra", "iata": "BRR", "stations": { "TWR": "118.750" }, "topDowns": [] },
     "IBLT": { "x": -11250, "y": 17513, "runways": ["01", "19"], "name": "Boltic", "iata": "BOL", "stations": { "TWR": "120.250" }, "topDowns": [] },
     "IBRD": { "x": -1350, "y": -39507, "runways": ["26", "08"], "name": "Bird Island", "iata": "BRD", "stations": { "TWR": "118.350" }, "topDowns": [] },
     "IBTH": { "x": 5756, "y": -4501, "runways": ["09", "27"], "name": "Saint Barthélemy", "iata": "SBH", "stations": { "TWR": "118.600", "CTR": "128.600" }, "ctrControllers": ["IBCC"], "topDowns": ["ISKP"] },

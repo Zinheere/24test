@@ -1,4 +1,4 @@
-# Map24 (v1.3.16)
+# Map24 (v1.3.18)
 
 Node server holds one upstream connection to 24data, caches state, and fans out to browsers over SSE. The frontend is a static Leaflet map.
 
@@ -31,16 +31,16 @@ The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, a
 ## Side panel
 - **Drag its inner edge** to make it wider or narrower (taller or shorter on a phone, where it sits under the map). Double-click the edge to reset. With the edge focused, arrow keys resize (Shift = bigger steps). The size is remembered.
 - The **Airports & ATC** tab is one list: every airport with who is on ATC, the ATIS letter and the bearing/distance from you. Filter by *All*, *ATC online* (also hides unstaffed airports on the map) or *My route*. Pick an airport (or click it on the map) to open its card at the top: ATC and queues, ATIS, wind and runway components, inbound and ground traffic. Search matches airport codes and controller names; Enter opens the first match.
-- The **Tools** tab has two halves. *Tools*: replay, share a link, and place airports and waypoints. *Settings*: display, trails, alerts, fuel and planning. Every setting saves the moment you change it, and *Reset settings* puts them all back to their defaults.
+- Replay is available from the map button column; select a local time range or leave it blank to load all available history. The **Tools** tab contains share and airport/waypoint placement tools, while **Settings** contains display, trails, alerts, fuel and planning.
 - Display settings include preset and custom accent colours, a persistent fixes visibility toggle, and adjustable fix-label size; fix labels remain visible at every zoom level and shrink as you zoom in.
 
 ## API
 - `GET /api/snapshot?server=main|event`
 - `GET /api/stream?server=main|event` (SSE: snapshot, aircraft, landing, controllers, atis, status)
-- `GET /api/history?server=main|event&minutes=...` (recorded frames and landing FPMs)
+- `GET /api/history?server=main|event&minutes=...` or `&since=<epoch-ms>&until=<epoch-ms>` (recorded frames and landing FPMs)
 - `GET /api/health`
 
 ## Deploy
 Needs a Node host (not static hosting). Put a reverse proxy with HTTPS in front and disable response buffering for `/api/stream`. Discord link previews use the Map24 wordmark and description; set `PUBLIC_URL=https://your-app.example.com` if your proxy does not forward the public host and protocol.
 
-Set `DATA_DIR` to durable storage to retain flight plans, aircraft tracks, and replay history across restarts and deployments. Tracks are capped at 6,000 points per aircraft and removed 10 minutes after the aircraft was last seen; replay frames and touchdown FPMs are retained for `HISTORY_MINUTES`. The server writes snapshots every 30 seconds and on normal shutdown.
+Set `DATA_DIR` to durable storage to retain flight plans, aircraft tracks, and replay history across restarts and deployments. Tracks are capped at 6,000 points per aircraft and removed 10 minutes after the aircraft was last seen; replay frames and touchdown FPMs are retained indefinitely by default. Set `HISTORY_MINUTES` to a positive number to cap replay retention. The server writes snapshots every 30 seconds and on normal shutdown.

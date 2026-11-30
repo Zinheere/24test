@@ -219,6 +219,14 @@ section[data-pane] { animation:fade .16s ease-out; }
 #mapbtns { position:absolute; z-index:1000; top:12px; right:12px; display:flex; flex-direction:column; gap:8px; }
 #mapbtns button { width:40px; height:40px; font-size:18px; padding:0; background:var(--glass); backdrop-filter:blur(8px); border-radius:10px; box-shadow:var(--shadow); }
 #mapbtns button.on { background:var(--acc); }
+#replayControls { position:absolute; z-index:1000; top:12px; right:60px; width:min(340px,calc(100% - 82px)); padding:12px; border:1px solid var(--line); border-radius:var(--r); background:var(--glass); backdrop-filter:blur(8px); box-shadow:var(--shadow); }
+#replayControls[hidden] { display:none; }
+#replayControls .row { margin-bottom:8px; }
+#replayControls .ghost { min-height:30px; width:30px; padding:0; }
+#replayControls .field { margin-bottom:8px; }
+#replayControls input[type=datetime-local] { width:100%; }
+#replayControls #rpLoad { width:100%; }
+#replayControls #rpInfo { margin-top:6px; }
 #coords { position:absolute; z-index:999; right:58px; bottom:17px; padding:2px 9px; border-radius:99px; background:var(--glass); border:1px solid var(--line); color:var(--mute); font-variant-numeric:tabular-nums; cursor:copy; backdrop-filter:blur(6px); } /* just left of the zoom buttons (bottom right) and level with the lower one */
 #coords:hover { color:var(--fg); border-color:var(--acc); }
 #appVersion { position:absolute; z-index:999; left:12px; bottom:17px; padding:2px 7px; border-radius:99px; background:var(--glass); border:1px solid var(--line); font-variant-numeric:tabular-nums; backdrop-filter:blur(6px); pointer-events:none; }
