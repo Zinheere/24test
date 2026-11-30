@@ -1,4 +1,4 @@
-# Map24 (v1.3.26)
+# Map24 (v1.3.28)
 
 Node server holds one upstream connection to 24data, caches state, and fans out to browsers over SSE. The frontend is a static Leaflet map.
 
@@ -31,9 +31,9 @@ The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, a
 ## Side panel
 - **Drag its inner edge** to make it wider or narrower (taller or shorter on a phone, where it sits under the map). Double-click the edge to reset. With the edge focused, arrow keys resize (Shift = bigger steps). The size is remembered.
 - The **Airports & ATC** tab is one list: every airport with who is on ATC, the ATIS letter and the bearing/distance from you. Filter by *All*, *ATC online* (also hides unstaffed airports on the map) or *My route*. Pick an airport (or click it on the map) to open its card at the top: ATC and queues, ATIS, wind and runway components, inbound and ground traffic. Search matches airport codes and controller names; Enter opens the first match.
-- In the **Flight** tab, enter a fix or airport code under **Direct to fix or airport** to get the heading and distance from your aircraft.
+- In the **Flight** tab, enter a fix or airport code under **Direct to fix or airport** to get the heading and distance from your aircraft. Set your username under **My aircraft** to auto-select your flight once it appears in the feed.
 - Open tabs check for deployed versions and show a reload toast when an update is available.
-- Replay is available from the map button column; select a local time range or leave it blank to load all available history. The **Tools** tab contains share and airport/waypoint placement tools, while **Settings** contains display, trails, alerts, fuel and planning.
+- Replay opens from the map button column. Choose local start and end date-times (defaulting to the last 24 hours), then load replay; opening the controls does not start playback. The **Tools** tab contains share and airport/waypoint placement tools, while **Settings** contains display, trails, alerts, fuel and planning.
 - Display settings include preset and custom accent colours, a separate fix colour, a persistent fixes visibility toggle, and adjustable fix-label size; fix labels remain visible at every zoom level and shrink as you zoom in.
 
 ## API

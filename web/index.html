@@ -53,19 +53,19 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
   <div id="mapbtns">
     <button id="btnFollow" class="icon-button" title="Follow my aircraft (F)" aria-label="Follow my aircraft" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-follow"></use></svg></button>
     <button id="btnFit" class="icon-button" title="Fit whole map (0)" aria-label="Fit whole map"><svg class="icon" aria-hidden="true"><use href="#icon-fit"></use></svg></button>
-    <button id="btnReplay" class="icon-button" title="Replay traffic history" aria-label="Replay traffic history" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-replay"></use></svg></button>
+    <button id="btnReplay" class="icon-button" title="Open replay timeline" aria-label="Open replay timeline" aria-expanded="false" aria-controls="replayControls"><svg class="icon" aria-hidden="true"><use href="#icon-replay"></use></svg></button>
     <button id="btnAirspace" class="icon-button" title="Show or hide the airspace overlay" aria-label="Airspace overlay" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-airspace"></use></svg></button>
     <button id="btnFixes" class="icon-button" title="Show or hide fixes" aria-label="Fixes" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-fixes"></use></svg></button>
     <button id="btnSide" class="icon-button" title="Hide side panel (S)" aria-label="Toggle side panel" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-panel"></use></svg></button>
     <button id="btnHelp" class="icon-button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#icon-help"></use></svg></button>
   </div>
 
-  <div id="replayControls" hidden>
-    <div class="row"><b>Replay history</b><button id="rpClose" class="ghost icon-button" aria-label="Close replay controls"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></div>
-    <div class="hint">Choose a time range, or leave it blank to load all available history. Times use your local timezone.</div>
-    <label class="field">From<input type="datetime-local" id="rpFrom"></label>
-    <label class="field">To<input type="datetime-local" id="rpTo"></label>
-    <button id="rpLoad">Load replay</button>
+  <div id="replayControls" role="dialog" aria-labelledby="rpTitle" hidden>
+    <div class="row"><b id="rpTitle">Replay timeline</b><button id="rpClose" class="ghost icon-button" aria-label="Close replay timeline"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></div>
+    <div class="hint">Times use your local timezone. The range defaults to the last 24 hours; choose any available start and end.</div>
+    <label class="field">Start<input type="datetime-local" id="rpFrom" aria-label="Replay start date and time"></label>
+    <label class="field">End<input type="datetime-local" id="rpTo" aria-label="Replay end date and time"></label>
+    <button id="rpLoad" class="primary">Load replay</button>
     <div id="rpInfo" class="mute small"></div>
   </div>
 

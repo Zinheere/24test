@@ -96,7 +96,7 @@ a.lnk { cursor:pointer; text-decoration:none; border-radius:3px; } a.lnk:hover {
 .hint { color:var(--mute); font-size:12px; margin:6px 0; }
 
 /* ---------- form controls ---------- */
-select,input[type=text],input[type=number],input[type=search] {
+select,input[type=text],input[type=number],input[type=search],input[type=datetime-local] {
   width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:var(--r-sm);
   padding:8px 10px; margin-bottom:6px; font:inherit; min-height:36px; transition:border-color .12s, box-shadow .12s;
 }

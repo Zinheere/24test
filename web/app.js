@@ -266,6 +266,7 @@ const normRw = (r) => (typeof r === "string" ? { id: r.toUpperCase(), heading: r
 let map, server = "main", es = null, mode = null, pending = null, focus = null, replay = null; // mode: non-null while a map tool (the image aligner) is active, so map clicks do nothing
 let mapImage = null, TILES = null; // mapImage: { overlay, tiles }; TILES: tiles/meta.json when the map has been tiled
 let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
+let autoSelectMeOnMatch = false;
 const A = new Map(), markers = new Map(), trails = new Map();
 const landingTags = new Map(), landingTagIds = new Set();
 let liveLayer, trailLayer, landingLayer, vecLayer, routeLayer, apLayer, wpLayer, replayLayer, landingServer = null;
@@ -1087,7 +1088,8 @@ function renderNearest() {
 }
 
 // ---------- selection and detail ----------
-function selectAircraft(cs, pan) {
+function selectAircraft(cs, pan, automatic = false) {
+  if (!automatic) autoSelectMeOnMatch = false;
   const prev = selected;
   selected = cs; focus = "cs";
   syncLandingTags();
@@ -1098,6 +1100,7 @@ function selectAircraft(cs, pan) {
   if (a) loadFullTrail(cs); // the server may hold more of this flight than the page does: fetch it so the whole trail shows
 }
 function deselect() {
+  autoSelectMeOnMatch = false;
   const prev = selected, p = A.get(prev);
   selected = null;
   syncLandingTags();
@@ -1140,7 +1143,8 @@ function renderBusiest() {
 }
 
 // ---------- airport card ----------
-function selectAirport(icao, pan) {
+function selectAirport(icao, pan, automatic = false) {
+  if (!automatic) autoSelectMeOnMatch = false;
   selectedAp = up(icao); focus = "ap";
   showTab("airports"); renderApCard(); renderApList(); drawOverlays();
   document.querySelector("aside").scrollTop = 0; // the airport card sits at the top of the pane
@@ -1366,6 +1370,10 @@ function afterUpdate(forceHeavy) {
   if (forceHeavy || now - lastHeavy > 3000) { lastHeavy = now; renderBusiest(); renderNearest(); renderApList(); if (selectedAp) renderApCard(); }
   // camera follow is handled every frame in animateFrame()
   resolvePending();
+  if (autoSelectMeOnMatch && ME) {
+    autoSelectMeOnMatch = false;
+    selectAircraft(ME.callsign, true, true);
+  }
 }
 function applyDelta(d) {
   for (const a of d.upsert || []) {
@@ -1409,12 +1417,22 @@ function connect() {
 }
 
 // ---------- replay ----------
+let replayRangeEdited = false;
+function localDateTimeValue(timestamp) {
+  const date = new Date(timestamp);
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 16);
+}
+function setReplayDefaultRange() {
+  const now = Date.now();
+  $("rpFrom").value = localDateTimeValue(now - 24 * 60 * 60 * 1000);
+  $("rpTo").value = localDateTimeValue(now);
+}
 async function loadReplay() {
   $("rpInfo").textContent = "Loading…";
   try {
-    const from = $("rpFrom").value, to = $("rpTo").value;
-    const since = from ? new Date(from).getTime() : 0, until = to ? new Date(to).getTime() : Date.now();
-    if (!Number.isFinite(since) || !Number.isFinite(until) || since > until) {
+    const since = new Date($("rpFrom").value).getTime(), until = new Date($("rpTo").value).getTime();
+    if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until) {
       $("rpInfo").textContent = "Choose a valid time range.";
       return;
     }
@@ -1485,8 +1503,8 @@ function parseHash() {
 }
 function resolvePending() {
   if (!pending) return;
-  if (pending.cs && A.has(pending.cs)) { selectAircraft(pending.cs, true); pending = null; }
-  else if (pending.ap) { selectAirport(pending.ap, true); pending = null; }
+  if (pending.cs && A.has(pending.cs)) { selectAircraft(pending.cs, true, true); pending = null; }
+  else if (pending.ap) { selectAirport(pending.ap, true, true); pending = null; }
   else if (Date.now() - pending.t > 20000) pending = null;
 }
 function applyHash(initial) {
@@ -1560,7 +1578,7 @@ function bindUI() {
 
   // my aircraft
   $("meName").value = st.me;
-  const setMe = () => { save("me", $("meName").value.trim()); meSeen = false; lastQueue = null; afterUpdate(true); drawAll(); };
+  const setMe = () => { save("me", $("meName").value.trim()); autoSelectMeOnMatch = !!st.me; meSeen = false; lastQueue = null; afterUpdate(true); drawAll(); };
   $("meSave").onclick = setMe;
   $("meName").addEventListener("keydown", (e) => { if (e.key === "Enter") setMe(); });
   bind("followChk", "follow", "chk", () => { syncFollowUI(); if (st.follow && ME?.position) map.panTo(ll(ME.position)); });
@@ -1623,11 +1641,20 @@ function bindUI() {
 
   // replay / share
   const replayControls = $("replayControls");
+  setReplayDefaultRange();
+  $("rpFrom").addEventListener("input", () => { replayRangeEdited = true; $("rpInfo").textContent = ""; });
+  $("rpTo").addEventListener("input", () => { replayRangeEdited = true; $("rpInfo").textContent = ""; });
   $("btnReplay").onclick = () => {
+    const opening = replayControls.hidden;
+    if (opening) {
+      if (!replayRangeEdited) setReplayDefaultRange();
+      $("rpInfo").textContent = "";
+    }
     replayControls.hidden = !replayControls.hidden;
     $("btnReplay").setAttribute("aria-expanded", String(!replayControls.hidden));
+    if (opening) $("rpFrom").focus();
   };
-  $("rpClose").onclick = () => { replayControls.hidden = true; $("btnReplay").setAttribute("aria-expanded", "false"); };
+  $("rpClose").onclick = () => { replayControls.hidden = true; $("btnReplay").setAttribute("aria-expanded", "false"); $("btnReplay").focus(); };
   $("rpLoad").onclick = loadReplay;
   $("rpPlay").onclick = toggleReplayPlay;
   $("rpLive").onclick = () => exitReplay(false);
