@@ -16,7 +16,7 @@
 <script>try { var a = JSON.parse(localStorage.getItem("map24.accent")); if (/^#[\da-f]{6}$/i.test(a)) { var n = parseInt(a.slice(1), 16), c = function(s) { var v = ((n >> s) & 255) / 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }, y = .2126 * c(16) + .7152 * c(8) + .0722 * c(0); document.documentElement.style.setProperty("--acc", a); document.documentElement.style.setProperty("--acc-ink", y > .179 ? "#0d1218" : "#fff"); } else if (a) document.documentElement.dataset.accent = a; } catch (e) {} /* accent colour before first paint (ux.js) */
 try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {} /* theme before first paint, so the loading screen has the right colours */</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=__APP_VERSION__">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234a688c'/%3E%3Cpath d='M5 9l7-3 8 3 7-3v17l-7 3-8-3-7 3z' fill='%23e6ebf2'/%3E%3Cpath d='M12 6v17M20 9v17' stroke='%234a688c' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='16' cy='15' r='3' fill='%23ff4d4d'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -225,8 +225,8 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="tiles.js"></script>
-<script src="app.js"></script>
-<script src="ux.js"></script>
+<script src="tiles.js?v=__APP_VERSION__"></script>
+<script src="app.js?v=__APP_VERSION__"></script>
+<script src="ux.js?v=__APP_VERSION__"></script>
 </body>
 </html>
