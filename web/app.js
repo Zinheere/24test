@@ -1139,7 +1139,14 @@ function renderApCard() {
   const el = $("apCard"), icao = selectedAp;
   el.hidden = !icao;
   if (!icao) { el.innerHTML = ""; return; }
-  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}).sort(), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byAtcName);
+  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}).sort(), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao);
+  const ctrIndex = ctl.findIndex((p) => p.position === "CTR");
+  const remoteCtr = (info?.ctrControllers || []).map((code) => atcData.find((p) => up(p.airport) === up(code) && p.position === "CTR" && p.holder)).find(Boolean);
+  if (remoteCtr && (ctrIndex < 0 || !ctl[ctrIndex].holder)) {
+    const mappedCtr = { ...remoteCtr, airport: icao };
+    if (ctrIndex < 0) ctl.push(mappedCtr); else ctl[ctrIndex] = mappedCtr;
+  } else if (ctrIndex < 0) ctl.push({ airport: icao, position: "CTR", holder: null });
+  ctl.sort(byAtcName);
   let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">coordinates unavailable</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close airport" aria-label="Close airport">✕</button></div>`;
   if (stations.length) h += `<div class="mute small">Radio: ${stations.map((position) => stationLabel(icao, position)).join(" · ")}</div>`;
   if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }

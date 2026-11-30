@@ -1,4 +1,4 @@
-# Map24 (v1.3.15)
+# Map24 (v1.3.16)
 
 Node server holds one upstream connection to 24data, caches state, and fans out to browsers over SSE. The frontend is a static Leaflet map.
 
