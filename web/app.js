@@ -1043,15 +1043,16 @@ function renderFixHeading() {
   const input = $("fixHeadingInput"), el = $("fixHeadingResult");
   if (!input || !el) return;
   const code = up(input.value);
-  if (!code) { el.className = "mute"; el.textContent = "Enter a fix to see its heading from your aircraft."; return; }
-  const target = WP[code];
-  if (!target) { el.className = "mute"; el.textContent = `Fix ${code} not found.`; return; }
+  if (!code) { el.className = "mute"; el.textContent = "Enter a fix or airport to see its heading from your aircraft."; return; }
+  const isAirport = !!AP[code], target = AP[code] || WP[code];
+  if (!target) { el.className = "mute"; el.textContent = `Fix or airport ${code} not found.`; return; }
   if (!ME?.position) { el.className = "mute"; el.textContent = "Set your username and wait for your aircraft position."; return; }
   const distance = dNM(ME.position, target);
+  const name = isAirport && APINFO[code]?.name ? ` (${esc(APINFO[code].name)})` : "";
   el.className = "card";
   el.innerHTML = distance === 0
-    ? `You are at <b>${esc(code)}</b>.`
-    : `Fly heading <b>${pad3(brg(ME.position, target))}°</b> to <b>${esc(code)}</b> · ${U.dist(distance)}`;
+    ? `You are at <b>${esc(code)}</b>${name}.`
+    : `Fly heading <b>${pad3(brg(ME.position, target))}°</b> to <b>${esc(code)}</b>${name} · ${U.dist(distance)}`;
 }
 function renderFuel() {
   const el = $("fuelCard"), fp = ME?.fp;
@@ -1503,7 +1504,12 @@ function bindUI() {
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   $("srv").onchange = (e) => { server = e.target.value; selected = null; updateHash(); connect(); };
   ["q", "fe", "fa"].forEach((id) => $(id).addEventListener("input", drawAll));
-  $("fixHeadingOptions").innerHTML = Object.keys(WP).sort().map((fix) => `<option value="${esc(fix)}">`).join("");
+  const directOptions = [...new Set([...Object.keys(WP), ...Object.keys(AP)])].sort();
+  $("fixHeadingOptions").innerHTML = directOptions.map((code) => {
+    const airport = AP[code] && APINFO[code];
+    const label = airport ? `${airport.name || "Airport"} · Airport` : "Fix";
+    return `<option value="${esc(code)}" label="${esc(label)}"></option>`;
+  }).join("");
   $("fixHeadingInput").addEventListener("input", renderFixHeading);
   // airports: search, filter, and Enter to open the first match
   $("apQ").addEventListener("input", renderApList);

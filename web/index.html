@@ -101,10 +101,10 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     </div>
     <label class="chk"><input type="checkbox" id="followChk"> Auto-follow my aircraft</label>
     <div id="meCard" class="mute">Enter your username to pin your flight.</div>
-    <h3>Direct to fix</h3>
-    <input type="search" id="fixHeadingInput" list="fixHeadingOptions" placeholder="Enter a fix (e.g. ABSRS)" aria-label="Fix to calculate a heading to" autocomplete="off">
+    <h3>Direct to fix or airport</h3>
+    <input type="search" id="fixHeadingInput" list="fixHeadingOptions" placeholder="Enter a fix or airport (e.g. ABSRS or IRFD)" aria-label="Fix or airport to calculate a heading to" autocomplete="off">
     <datalist id="fixHeadingOptions"></datalist>
-    <div id="fixHeadingResult" class="mute">Enter a fix to see its heading from your aircraft.</div>
+    <div id="fixHeadingResult" class="mute">Enter a fix or airport to see its heading from your aircraft.</div>
     <h3>Flight plan</h3>
     <div id="fpCard" class="mute">—</div>
     <h3>ATC &amp; ATIS on my route</h3>
