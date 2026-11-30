@@ -58,7 +58,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
   <div class="aside-head">
     <div class="row">
       <span class="brand">Map<i>24</i></span>
-      <select id="srv" aria-label="Server" style="flex:0 1 150px"><option value="main">Main server</option><option value="event">Event server</option></select>
+      <select id="srv" aria-label="Server" style="flex:0 1 150px" hidden><option value="main">Main server</option><option value="event">Event server</option></select>
       <span id="badge" class="badge" role="status">connecting</span>
     </div>
     <nav id="tabs" role="tablist" aria-label="Panels">
