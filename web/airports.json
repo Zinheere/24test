@@ -8,7 +8,6 @@
     "IBTH": { "x": 5756, "y": -4501, "runways": ["09", "27"], "name": "Saint Barthélemy", "iata": "SBH", "stations": { "TWR": "118.600", "CTR": "128.600" }, "ctrControllers": ["IBCC"], "topDowns": ["ISKP"] },
     "IDCS": { "x": -4910, "y": -44973, "runways": ["07", "25"], "name": "Saba", "iata": "SAB", "stations": { "TWR": "118.250" }, "topDowns": [] },
     "IGAR": { "x": -16340, "y": 23717, "runways": ["04", "22"], "name": "Garry", "iata": "ABG", "stations": { "TWR": "125.600" }, "topDowns": [] },
-    "IGRV": { "x": null, "y": null, "runways": [] },
     "IHEN": { "x": 17113, "y": 41192, "runways": ["17", "35"], "name": "Henstridge", "iata": "HEN", "stations": { "TWR": "130.250" }, "topDowns": [] },
     "IIAB": { "x": 23216, "y": 40509, "runways": ["09L", "27R", "09R", "27L"], "name": "McConnell AFB", "iata": "MCC", "stations": { "TWR": "127.250" }, "topDowns": [] },
     "IJAF": { "x": 46152, "y": 242, "runways": ["07", "25"], "name": "Al Najaf", "iata": "NJF", "stations": { "TWR": "119.100" }, "topDowns": [] },
