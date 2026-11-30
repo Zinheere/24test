@@ -946,6 +946,10 @@ function etaTo(a, pt) {
   return { d, brg: brg(a.position, pt), ete: a.isOnGround !== true && gs >= 15 ? (d / gs) * 3600 : null };
 }
 const destOf = (a) => (a?.fp ? AP[up(a.fp.arriving)] : null);
+function arrivedAt(a) {
+  const icao = up(a?.fp?.arriving), airport = AP[icao];
+  return a?.isOnGround === true && a.position && airport && dNM(a.position, airport) <= 2 ? icao : "";
+}
 
 // ---------- my aircraft ----------
 function findMe() {
@@ -985,14 +989,15 @@ function queueCheck() {
   }
 }
 function meHtml() {
-  const a = ME, fp = a.fp, items = [];
+  const a = ME, fp = a.fp, arrived = arrivedAt(a), items = [];
   items.push(`Alt <b>${U.alt(a.altitude || 0)}</b>`, `GS <b>${U.spd(realKt(gsOf(a)))}</b>`, `HDG <b>${pad3(a.heading)}°</b>`);
-  if (a.isOnGround === true) items.push("<b>on ground</b>");
-  if (fp) {
+  if (arrived) items.push(`<b>Arrived at ${esc(arrived)}</b>`);
+  else if (a.isOnGround === true) items.push("<b>on ground</b>");
+  if (!arrived && fp) {
     const dest = destOf(a), e = etaTo(a, dest);
     if (e) items.push(`<b>${esc(up(fp.arriving))}</b> ${U.dist(e.d)} @ ${pad3(e.brg)}°` + (e.ete != null ? ` · ETE <b>${fmtDur(e.ete)}</b> · ETA <b>${fmtZ(Date.now() + e.ete * 1000)}</b>` : ""));
     else items.push(`${esc(up(fp.departing))} → ${esc(up(fp.arriving))} <span class="mute">(arrival coordinates unavailable)</span>`);
-  } else items.push('<span class="mute">no flight plan</span>');
+  } else if (!fp) items.push('<span class="mute">no flight plan</span>');
   for (const q of myQueue()) items.push(`Queue <b>#${q.pos}</b> ${stationLabel(q.airport, q.position)} ${esc(q.airport)}`);
   for (const ap of fp ? [up(fp.departing), up(fp.arriving)] : []) { const t = atisData.find((x) => x.airport === ap); if (t) items.push(`ATIS ${esc(ap)} <b>${esc(t.letter)}</b>`); }
   for (const p of proxNow) items.push(`<span class="bad">⚠ ${esc(p.cs)} ${U.dist(p.d)} · ${U.alt(p.dv)}</span>`);
@@ -1110,12 +1115,12 @@ function deselect() {
 function renderDetail() {
   const a = A.get(selected), el = $("detail");
   if (!a) { el.className = "mute"; el.textContent = selected ? `${selected} is no longer online.` : "Click an aircraft."; return; }
-  const fp = a.fp, e = etaTo(a, destOf(a));
+  const fp = a.fp, e = etaTo(a, destOf(a)), arrived = arrivedAt(a);
   el.className = "card";
   el.innerHTML = `<b>${esc(dc(a))}</b> ${a.isEmergencyOccuring ? '<span class="bad">EMERGENCY</span>' : ""} <a class="lnk small" data-act="clear">clear</a><br>
     ${esc(a.playerName)} · ${esc(a.aircraftType)}<br>
     Alt ${U.alt(a.altitude || 0)} · ${U.spd(realKt(gsOf(a)))} GS<br>
-    Hdg ${pad3(a.heading)}° · Wind ${esc(a.wind)}${a.isOnGround === true ? " · on ground" : ""}
+    Hdg ${pad3(a.heading)}° · Wind ${esc(a.wind)}${arrived ? ` · <b>Arrived at ${esc(arrived)}</b>` : a.isOnGround === true ? " · on ground" : ""}
     <hr>
     ${fp ? `${esc(up(fp.departing))} → ${esc(up(fp.arriving))} · ${esc(fp.flightrules)} · FL${esc(fp.flightlevel)}<br><span class="mute">Route: ${esc(fp.route)}</span>${e ? `<br>${U.dist(e.d)} to go${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}` : ""}` : '<span class="mute">No flight plan received</span>'}`;
 }
@@ -1215,7 +1220,7 @@ function renderApCard() {
   const all = [...A.values()];
   const inbound = all.filter((a) => a.isOnGround !== true && up(a.fp?.arriving) === icao).map((a) => ({ a, e: etaTo(a, ap) })).sort((x, y) => (x.e?.d ?? 1e9) - (y.e?.d ?? 1e9));
   const ground = all.filter((a) => a.isOnGround === true && (ap ? a.position && dNM(a.position, ap) <= 2 : up(a.fp?.departing) === icao));
-  const link = (a) => `<a class="lnk" data-cs="${esc(a.callsign)}">${esc(dc(a))}</a>`;
+  const link = (a) => `<a class="lnk" data-cs="${esc(a.callsign)}">${esc(dc(a))}</a>${arrivedAt(a) === icao ? ' <b class="ok">Arrived</b>' : ""}`;
   h += `<hr><b>Inbound (${inbound.length})</b>` + (inbound.length ? `<table>${inbound.map(({ a, e }) => `<tr><td>${link(a)}</td><td>${e ? U.dist(e.d) : ""}</td><td>${e?.ete != null ? fmtDur(e.ete) : ""}</td></tr>`).join("")}</table>` : ' <span class="mute">none</span>');
   h += `<br><b>On the ground (${ground.length})</b> ` + (ground.length ? ground.map(link).join(", ") : '<span class="mute">none</span>');
   el.className = "card apcard"; el.innerHTML = h;
