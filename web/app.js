@@ -1506,9 +1506,7 @@ function bindUI() {
   ["q", "fe", "fa"].forEach((id) => $(id).addEventListener("input", drawAll));
   const directOptions = [...new Set([...Object.keys(WP), ...Object.keys(AP)])].sort();
   $("fixHeadingOptions").innerHTML = directOptions.map((code) => {
-    const airport = AP[code] && APINFO[code];
-    const label = airport ? `${airport.name || "Airport"} · Airport` : "Fix";
-    return `<option value="${esc(code)}" label="${esc(label)}"></option>`;
+    return `<option value="${esc(code)}"></option>`;
   }).join("");
   $("fixHeadingInput").addEventListener("input", renderFixHeading);
   // airports: search, filter, and Enter to open the first match
