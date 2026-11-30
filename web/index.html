@@ -184,7 +184,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
 
       <div class="sgrp">
         <h3>Trails</h3>
-        <label class="switch"><span class="sw-text"><b>Show trails</b><small>Unselected aircraft show a short trail. Click an aircraft to see its whole trail from the gate. Trails are saved in this browser, so a refresh keeps them.</small></span><input type="checkbox" id="setTrails"></label>
+        <label class="switch"><span class="sw-text"><b>Show trails</b><small>Trail colours show recorded altitude along the path. Unselected aircraft show a short trail; click one to see its whole trail from the gate. Trails are saved in this browser, so a refresh keeps them.</small></span><input type="checkbox" id="setTrails"></label>
         <label class="field suf-wrap">Length of other trails<span class="suf"><input type="number" id="setTrailLen" min="5" max="700"><i>points</i></span><small class="fh" id="trailHint">One point every 5 seconds.</small></label>
         <button id="btnClearTrails">Clear all trails</button>
       </div>

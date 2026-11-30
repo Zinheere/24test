@@ -167,7 +167,7 @@ setInterval(() => {
 // ---------- flight tracks ----------
 // When HISTORY_MINUTES is set, the history buffer is capped; each aircraft's own track is
 // therefore kept for as long as it stays online (capped), and the client asks for it when a flight is selected so the whole trail shows.
-// point = [t, x, y, groundSpeed, flags], flags: 1 = on ground, 2 = emergency
+// point = [t, x, y, groundSpeed, flags, altitude], flags: 1 = on ground, 2 = emergency
 const TRACK_CAP = 6000; // same as TRAIL_CAP in web/app.js: about 8 h at one point per 5 s
 const TRACK_KEEP_MS = 10 * 60000; // an aircraft that has been gone this long loses its track
 const tracks = { main: new Map(), event: new Map() }; // callsign -> { player, pts, seen }
@@ -181,7 +181,8 @@ setInterval(() => {
       for (const [cs, p] of Object.entries(S[sv].aircraft)) {
         if (!p?.position) continue;
         const x = Math.round(p.position.x), y = Math.round(p.position.y), player = p.playerName || "";
-        const gs = Math.round(p.groundSpeed ?? p.speed ?? 0), fl = (p.isOnGround === true ? 1 : 0) | (p.isEmergencyOccuring ? 2 : 0);
+        const gs = Math.round(p.groundSpeed ?? p.speed ?? 0), alt = Math.round(Number(p.altitude) || 0);
+        const fl = (p.isOnGround === true ? 1 : 0) | (p.isEmergencyOccuring ? 2 : 0);
         let tr = m.get(cs);
         const lp = tr?.pts[tr.pts.length - 1];
         // a different player, or a huge jump, means the callsign was reused: start a new track
@@ -191,8 +192,8 @@ setInterval(() => {
         const n = tr.pts.length, last = tr.pts[n - 1], prev = tr.pts[n - 2];
         const near = (q) => q && Math.abs(q[1] - x) + Math.abs(q[2] - y) < 8;
         // standing still: keep only the first and the latest sample, so a long wait at the gate takes two points but the client can still see how long it lasted
-        if (gs < 1 && last && prev && last[3] < 1 && prev[3] < 1 && near(last) && near(prev)) { last[0] = now; last[4] = fl; continue; }
-        tr.pts.push([now, x, y, gs, fl]);
+        if (gs < 1 && last && prev && last[3] < 1 && prev[3] < 1 && near(last) && near(prev)) { last[0] = now; last[4] = fl; last[5] = alt; continue; }
+        tr.pts.push([now, x, y, gs, fl, alt]);
         if (tr.pts.length > TRACK_CAP) tr.pts.splice(0, tr.pts.length - TRACK_CAP);
       }
     }

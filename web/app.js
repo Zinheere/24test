@@ -625,7 +625,9 @@ function smoothPts(pts, steps = 6) {
     const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
     for (let s = 0; s < steps; s++) {
       const t = s / steps, t2 = t * t, t3 = t2 * t;
-      out.push([0, 1].map((k) => 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)));
+      const xy = [0, 1].map((k) => 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3));
+      const alt = Number.isFinite(p1[2]) && Number.isFinite(p2[2]) ? p1[2] + (p2[2] - p1[2]) * t : Number.isFinite(p1[2]) ? p1[2] : p2[2];
+      out.push([...xy, Number.isFinite(alt) ? alt : null]);
     }
   }
   out.push(pts[pts.length - 1]);
@@ -635,6 +637,25 @@ const trailStyle = (col) => ({ weight: 2, opacity: 0.75, color: col, smoothFacto
 // One stored point every TRAIL_MS, the same spacing the server uses for its history buffer, so trails
 // loaded from history and trails recorded live line up and last the same amount of time.
 const TRAIL_MS = 5000;
+const trailAltitude = (alt) => alt != null && Number.isFinite(Number(alt)) ? Number(alt) : null;
+const trailTail = (a) => a.position ? [...ll(a.position), trailAltitude(a.altitude)] : null;
+function trailColorRuns(pts) {
+  const runs = [];
+  let color = null, line = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = trailAltitude(pts[i][2]), b = trailAltitude(pts[i + 1][2]);
+    const alt = a == null ? b : b == null ? a : (a + b) / 2;
+    const nextColor = alt == null ? "#8d9ab0" : altColor(Math.round(alt / 100) * 100);
+    if (nextColor !== color) {
+      if (line.length > 1) runs.push({ color, points: line });
+      color = nextColor;
+      line = [pts[i].slice(0, 2)];
+    }
+    line.push(pts[i + 1].slice(0, 2));
+  }
+  if (line.length > 1) runs.push({ color, points: line });
+  return runs;
+}
 // Every observation of a flight is kept (gate, taxi, takeoff, flight, landing), up to TRAIL_CAP points. What is DRAWN depends on selection:
 // the selected aircraft shows its whole trail from the gate; every other airborne aircraft shows only its last st.trailLen points (36 = about 3 min).
 const trailCap = () => TRAIL_CAP;
@@ -656,15 +677,17 @@ function drawTrail(t, a, tail) {
   // add the aircraft's current position as an unsaved last vertex so the trail reaches the plane
   const g = tail && last && (last[0] !== tail[0] || last[1] !== tail[1]) ? t.sm.concat([tail]) : t.sm;
   if (g.length < 2) return;
-  const col = altColor(a.altitude || 0), weight = full ? 3 : 2, opacity = full ? 0.95 : 0.75;
-  if (!t.line) t.line = L.polyline(g, { ...trailStyle(col), weight, opacity }).addTo(trailLayer);
-  else { t.line.setLatLngs(g); t.line.setStyle({ color: col, weight, opacity }); }
+  const weight = full ? 3 : 2, opacity = full ? 0.95 : 0.75;
+  if (t.line) trailLayer.removeLayer(t.line);
+  t.line = L.layerGroup();
+  for (const run of trailColorRuns(g)) L.polyline(run.points, { ...trailStyle(run.color), weight, opacity }).addTo(t.line);
+  t.line.addTo(trailLayer);
 }
-const redrawTrail = (cs) => { const t = trails.get(cs), a = A.get(cs); if (t && a) drawTrail(t, a, a.position ? ll(a.position) : null); };
+const redrawTrail = (cs) => { const t = trails.get(cs), a = A.get(cs); if (t && a) drawTrail(t, a, trailTail(a)); };
 // Advance a trail by one observation. Used for live updates and for replaying the server's history, so both follow the same rules.
 // A flight runs from the gate: when an aircraft that has already flown takes off again, the trail restarts at the last place it
 // stood still for 2 minutes or more (its gate), so the old flight is dropped but the pushback and taxi are kept.
-function trailStep(t, p, gnd, gs, now, force) {
+function trailStep(t, p, gnd, gs, now, force, altitude) {
   if (!gnd) {
     if (t.gnd && t.flew) { t.pts = t.pts.slice(t.gate); t.gate = 0; t.sm = null; t.v++; } // second flight: start from the gate
     t.flew = true;
@@ -674,7 +697,7 @@ function trailStep(t, p, gnd, gs, now, force) {
   t.gnd = gnd;
   const lp = t.pts[t.pts.length - 1];
   if (!lp || ((force || now - t.last >= TRAIL_MS) && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) >= 8)) {
-    t.pts.push(p); t.last = now; t.v++;
+    t.pts.push([p[0], p[1], trailAltitude(altitude)]); t.last = now; t.v++;
     capTrail(t);
   }
 }
@@ -683,8 +706,8 @@ function recordTrail(a) {
   if (!t) { t = newTrail(); trails.set(a.callsign, t); }
   if (!a.position) return;
   const p = ll(a.position);
-  trailStep(t, p, a.isOnGround === true, gsOf(a), Date.now(), false);
-  drawTrail(t, a, p);
+  trailStep(t, p, a.isOnGround === true, gsOf(a), Date.now(), false, a.altitude);
+  drawTrail(t, a, trailTail(a));
 }
 // Keep the trails across page reloads and reconnects (browser storage), so refreshing does not lose the flight so far.
 const TRAIL_KEY = "trails";
@@ -695,7 +718,7 @@ function persistTrails() {
   for (const [cs, t] of trails) {
     const ac = A.get(cs);
     if (!ac || t.pts.length < 2) continue;
-    out[cs] = { p: ac.playerName || "", g: t.gate, f: t.flew ? 1 : 0, pts: t.pts.map((q) => [Math.round(q[0]), Math.round(q[1])]) };
+    out[cs] = { p: ac.playerName || "", g: t.gate, f: t.flew ? 1 : 0, pts: t.pts.map((q) => [Math.round(q[0]), Math.round(q[1]), trailAltitude(q[2])]) };
   }
   LS.set(TRAIL_KEY, { server: trailsFor, t: Date.now(), a: out });
 }
@@ -703,7 +726,10 @@ function savedTrail(ac) {
   const s = savedTrails;
   if (!s || s.server !== server || Date.now() - s.t > 45 * 60000) return null; // too old: the server's own history is better
   const e = s.a?.[ac.callsign];
-  return e && e.p === (ac.playerName || "") ? e : null; // same callsign AND same player, so a reused callsign never inherits a trail
+  if (!e || e.p !== (ac.playerName || "") || !Array.isArray(e.pts)) return null;
+  const pts = e.pts.filter((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]))
+    .map((q) => [q[0], q[1], trailAltitude(q[2])]);
+  return { ...e, pts }; // same callsign AND same player, so a reused callsign never inherits a trail
 }
 setInterval(persistTrails, 20000);
 window.addEventListener("pagehide", persistTrails);
@@ -724,7 +750,7 @@ async function seedTrails() {
         if (!s) seeded.set(cs, (s = newTrail()));
         const p = [-v[1], v[0]], lp = s.pts[s.pts.length - 1];
         if (lp && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) > 5000) Object.assign(s, newTrail()); // a huge jump means the callsign was reused: start a fresh trail
-        trailStep(s, p, !!(v[5] & 1), v[4] || 0, f.t, true); // the same rules as live updates, so gate, taxi and flight are all kept
+        trailStep(s, p, !!(v[5] & 1), v[4] || 0, f.t, true, v[2]); // the same rules as live updates, so gate, taxi and flight are all kept
       }
     }
     for (const [cs, s] of seeded) {
@@ -737,7 +763,7 @@ async function seedTrails() {
       t.gate = t.gate > 0 ? t.gate + base.pts.length : base.gate; // anything recorded live since the page opened comes after the history
       t.pts = base.pts.concat(t.pts); t.flew = t.flew || base.flew; t.sm = null; t.v++;
       capTrail(t);
-      drawTrail(t, a, a.position ? ll(a.position) : null);
+      drawTrail(t, a, trailTail(a));
     }
   } catch { /* history is optional: live trails still work */ }
 }
@@ -753,17 +779,17 @@ async function loadFullTrail(cs) {
     const cur = A.get(cs);
     if (sv !== server || !cur || !j.pts?.length || (j.player || "") !== (cur.playerName || "")) return; // not the same pilot: a reused callsign must not inherit a trail
     const s = newTrail(); // replayed with the same rules as live updates, so gate, taxi and flight are all kept
-    for (const [ts, x, y, gs, fl] of j.pts) {
+    for (const [ts, x, y, gs, fl, alt] of j.pts) {
       const p = [-y, x], lp = s.pts[s.pts.length - 1];
       if (lp && Math.abs(lp[0] - p[0]) + Math.abs(lp[1] - p[1]) > 5000) Object.assign(s, newTrail());
-      trailStep(s, p, !!(fl & 1), gs || 0, ts, true);
+      trailStep(s, p, !!(fl & 1), gs || 0, ts, true, alt);
     }
     let t = trails.get(cs);
     if (!t) { t = newTrail(); trails.set(cs, t); }
     if (s.pts.length <= t.pts.length) return; // what is already here is as long or longer
     Object.assign(t, { pts: s.pts, gate: s.gate, flew: s.flew, gnd: s.gnd, still: s.still, last: s.last, sm: null });
     t.v++; capTrail(t);
-    drawTrail(t, cur, cur.position ? ll(cur.position) : null);
+    drawTrail(t, cur, trailTail(cur));
   } catch { /* the server may not offer tracks: the trail already held here is still drawn */ }
 }
 function applyTrails() {
@@ -772,7 +798,7 @@ function applyTrails() {
     t.line = null; t.sm = null;
     capTrail(t);
     const a = A.get(cs);
-    if (a) drawTrail(t, a, a.position ? ll(a.position) : null);
+    if (a) drawTrail(t, a, trailTail(a));
   }
 }
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
