@@ -77,6 +77,10 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     </div>
     <label class="chk"><input type="checkbox" id="followChk"> Auto-follow my aircraft</label>
     <div id="meCard" class="mute">Enter your username to pin your flight.</div>
+    <h3>Direct to fix</h3>
+    <input type="search" id="fixHeadingInput" list="fixHeadingOptions" placeholder="Enter a fix (e.g. ABSRS)" aria-label="Fix to calculate a heading to" autocomplete="off">
+    <datalist id="fixHeadingOptions"></datalist>
+    <div id="fixHeadingResult" class="mute">Enter a fix to see its heading from your aircraft.</div>
     <h3>Flight plan</h3>
     <div id="fpCard" class="mute">—</div>
     <h3>ATC &amp; ATIS on my route</h3>
@@ -109,7 +113,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     <div id="apFilter" class="seg" role="group" aria-label="Which airports to list">
       <button type="button" data-f="all">All</button><button type="button" data-f="atc" title="Only airports with ATC online (also on the map)">ATC online</button><button type="button" data-f="route" title="Your departure and arrival">My route</button>
     </div>
-    <div class="row small mute" style="margin:0 0 6px;flex-wrap:wrap"><span id="apCount"></span><span class="legend" style="margin:0"><i class="d tw"></i>Tower <i class="d gn"></i>Limited <i class="d off"></i>No ATC</span></div>
+    <div class="row small mute" style="margin:0 0 6px;flex-wrap:wrap"><span id="apCount"></span><span class="legend" style="margin:0"><i class="d controlled"></i>Controlled <i class="d topdown"></i>Top Down <i class="d off"></i>No ATC</span></div>
     <div id="apList" aria-label="Airports"></div>
     <details class="grp">
       <summary>Recent ATC changes</summary>

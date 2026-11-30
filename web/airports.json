@@ -1,5 +1,5 @@
 {
-  "_help": "Stud coordinates use the same system as the API (x east, y south; -y is north). Edit this file directly to add or correct airport positions. Runway ids derive their heading from the number (09 = 90°, 27L = 270°) unless you give an explicit heading. Airport entries may also include name, iata, stations (position-to-frequency), and topDowns metadata.",
+  "_help": "Stud coordinates use the same system as the API (x east, y south; -y is north). Edit this file directly to add or correct airport positions. Runway ids derive their heading from the number (09 = 90°, 27L = 270°) unless you give an explicit heading. Airport entries may also include name, iata, stations (position-to-frequency), ctrControllers (CTR station codes that control this airport), and topDowns (airports controlled top-down by this airport's CTR).",
   "bounds": { "xMin": -49237, "xMax": 47148, "yMin": -45883, "yMax": 46147 },
   "airports": {
     "IBAR": { "x": null, "y": null, "runways": ["06", "24"], "name": "Barra", "iata": "BRR", "stations": { "TWR": "118.750" }, "topDowns": [] },
@@ -18,7 +18,7 @@
     "IMLR": { "x": -19450, "y": 14816, "runways": ["07", "25"], "name": "Mellor", "iata": "MEL", "stations": { "TWR": "133.850" }, "topDowns": [] },
     "IPAP": { "x": 31721, "y": 34312, "runways": ["17", "35"], "name": "Paphos", "iata": "PFO", "stations": { "TWR": "119.900" }, "topDowns": [] },
     "IPPH": { "x": 18320, "y": -20456, "runways": ["11", "29", "15", "33"], "name": "Perth", "iata": "PER", "stations": { "TWR": "127.400", "GND": "121.700", "CTR": "135.250" }, "topDowns": ["ILKL"] },
-    "IRFD": { "x": -2881, "y": 20064, "runways": ["07L", "25R", "07C", "25C", "07R", "25L"], "name": "Rockford", "iata": "RFD", "stations": { "TWR": "118.100", "GND": "120.400", "CTR": "124.850" }, "topDowns": ["IMLR", "IGAR", "IBLT", "ITRC"] },
+    "IRFD": { "x": -2881, "y": 20064, "runways": ["07L", "25R", "07C", "25C", "07R", "25L"], "name": "Rockford", "iata": "RFD", "stations": { "TWR": "118.100", "GND": "120.400", "CTR": "124.850" }, "ctrControllers": ["IRCC"], "topDowns": ["IMLR", "IGAR", "IBLT", "ITRC"] },
     "ISAU": { "x": -46107, "y": 27523, "runways": ["08", "26"], "name": "Sauthemptona", "iata": "SAU", "stations": { "TWR": "118.200", "CTR": "127.825" }, "topDowns": [] },
     "ISCM": { "x": 36078, "y": -5009, "runways": ["13", "31"], "name": "Scampton", "iata": "SCT", "stations": { "TWR": "121.300" }, "topDowns": [] },
     "ISKP": { "x": 25444, "y": 13157, "runways": ["05", "23"], "name": "Skopelos", "iata": "SKO", "stations": { "TWR": "123.250" }, "topDowns": [] },

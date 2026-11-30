@@ -18,6 +18,14 @@ L.Polyline.include({
   },
 });
 
+// Keep fractional marker positions; Leaflet's default update rounds them to whole screen pixels.
+L.Marker.include({
+  update() {
+    if (this._icon && this._map) this._setPos(this._map.project(this._latlng)._subtract(this._map.getPixelOrigin()));
+    return this;
+  },
+});
+
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -581,7 +589,7 @@ function animateFrame(ts) {
   requestAnimationFrame(animateFrame);
   const fdt = Math.min((ts - lastFrame) / 1000, 0.1); lastFrame = ts;
   if (!map || replay || document.hidden) return;
-  const now = Date.now(), fade = Math.exp(-fdt * 4);
+  const now = Date.now(), fade = Math.exp(-fdt * 2);
   for (const m of markers.values()) {
     const b = m._base; if (!b) continue;
     const e = m._err || (m._err = { x: 0, y: 0 });
@@ -843,8 +851,12 @@ function drawVectors() {
 
 // ---------- airports on the map ----------
 function staffState(icao) {
-  const ps = atcData.filter((p) => p.airport === icao && p.holder);
-  return ps.some((p) => p.position === "TWR") ? "tw" : ps.length ? "gn" : "off";
+  const active = atcData.filter((p) => p.holder);
+  if (active.some((p) => up(p.airport) === icao)) return "controlled";
+  const ctrs = active.filter((p) => p.position === "CTR").map((p) => up(p.airport));
+  if ((APINFO[icao]?.ctrControllers || []).some((code) => ctrs.includes(up(code)))) return "controlled";
+  if (ctrs.some((code) => (APINFO[code]?.topDowns || []).some((ap) => up(ap) === icao))) return "topdown";
+  return "off";
 }
 function drawAirports() {
   apLayer.clearLayers();
@@ -981,6 +993,7 @@ function renderFlightAtc() {
 }
 function renderFp() {
   renderFlightAtc();
+  renderFixHeading();
   const el = $("fpCard"), fp = ME?.fp;
   if (!fp) { el.className = "mute"; el.textContent = ME ? "No flight plan received yet." : "—"; renderFuel(); return; }
   const dep = AP[up(fp.departing)], dest = destOf(ME), e = etaTo(ME, dest);
@@ -991,6 +1004,20 @@ function renderFp() {
     ${e ? `<hr>Direct ${U.dist(e.d)} · bearing ${pad3(e.brg)}°${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}` : ""}
     ${!dep || !dest ? `<div class="mute small">Airport coordinates are unavailable for ${!dep ? esc(up(fp.departing)) : ""}${!dep && !dest ? " and " : ""}${!dest ? esc(up(fp.arriving)) : ""}.</div>` : ""}`;
   renderFuel();
+}
+function renderFixHeading() {
+  const input = $("fixHeadingInput"), el = $("fixHeadingResult");
+  if (!input || !el) return;
+  const code = up(input.value);
+  if (!code) { el.className = "mute"; el.textContent = "Enter a fix to see its heading from your aircraft."; return; }
+  const target = WP[code];
+  if (!target) { el.className = "mute"; el.textContent = `Fix ${code} not found.`; return; }
+  if (!ME?.position) { el.className = "mute"; el.textContent = "Set your username and wait for your aircraft position."; return; }
+  const distance = dNM(ME.position, target);
+  el.className = "card";
+  el.innerHTML = distance === 0
+    ? `You are at <b>${esc(code)}</b>.`
+    : `Fly heading <b>${pad3(brg(ME.position, target))}°</b> to <b>${esc(code)}</b> · ${U.dist(distance)}`;
 }
 function renderFuel() {
   const el = $("fuelCard"), fp = ME?.fp;
@@ -1163,7 +1190,7 @@ function renderApList() {
   const total = rows.length;
   rows = rows.filter((r) => (apFilter !== "atc" || r.s !== "off") && (apFilter !== "route" || r.tag)
     && (!q || r.icao.toLowerCase().includes(q) || String(r.info?.name || "").toLowerCase().includes(q) || String(r.info?.iata || "").toLowerCase().includes(q) || r.ctl.some((p) => String(p.holder || "").toLowerCase().includes(q))));
-  const rank = { tw: 0, gn: 1, off: 2 };
+  const rank = { controlled: 0, topdown: 1, off: 2 };
   // your departure and arrival first, then airports with ATC (tower before partial), then nearest to you, then A-Z
   rows.sort((x, y) => (!!y.tag - !!x.tag) || (x.tag < y.tag ? 1 : x.tag > y.tag ? -1 : 0) || rank[x.s] - rank[y.s] || ((x.e?.d ?? Infinity) - (y.e?.d ?? Infinity)) || x.icao.localeCompare(y.icao));
   const chip = (p) => `<span class="chip${p.holder ? (p.position === "TWR" ? " tw" : " gn") : ""}">${stationLabel(p.airport, p.position)}${p.holder ? " " + esc(p.holder) : ""}</span>`;
@@ -1215,12 +1242,38 @@ function setBadge(s) {
 }
 
 // ---------- toasts / notifications ----------
+function toastPositions(box) {
+  return new Map([...box.children].map((el) => [el, el.getBoundingClientRect()]));
+}
+function animateToastMoves(box, before) {
+  if (!Element.prototype.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const el of box.children) {
+    const from = before.get(el);
+    if (!from || el.classList.contains("leaving")) continue;
+    const to = el.getBoundingClientRect(), x = from.left - to.left, y = from.top - to.top;
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue;
+    el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }
+}
+function dismissToast(d) {
+  if (!d.isConnected || d.classList.contains("leaving")) return;
+  const box = $("toasts");
+  d.classList.add("leaving");
+  setTimeout(() => {
+    if (!d.isConnected) return;
+    const before = toastPositions(box);
+    d.remove();
+    animateToastMoves(box, before);
+  }, 180);
+}
 function toast(html, cls = "", ms = 9000) {
   const box = $("toasts"), d = document.createElement("div");
-  d.className = "toast " + cls; d.innerHTML = html; d.onclick = () => d.remove();
+  const before = toastPositions(box);
+  d.className = "toast " + cls; d.innerHTML = html; d.onclick = () => dismissToast(d);
   box.appendChild(d);
   while (box.children.length > 5) box.firstChild.remove();
-  setTimeout(() => d.remove(), ms);
+  animateToastMoves(box, before);
+  setTimeout(() => dismissToast(d), ms);
 }
 function notify(title, body) {
   try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification(title, { body }); } catch { /* unsupported */ }
@@ -1391,6 +1444,8 @@ function bindUI() {
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   $("srv").onchange = (e) => { server = e.target.value; selected = null; updateHash(); connect(); };
   ["q", "fe", "fa"].forEach((id) => $(id).addEventListener("input", drawAll));
+  $("fixHeadingOptions").innerHTML = Object.keys(WP).sort().map((fix) => `<option value="${esc(fix)}">`).join("");
+  $("fixHeadingInput").addEventListener("input", renderFixHeading);
   // airports: search, filter, and Enter to open the first match
   $("apQ").addEventListener("input", renderApList);
   $("apQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $("apList").querySelector("[data-ap]"); if (first) selectAirport(first.dataset.ap, true); } });
