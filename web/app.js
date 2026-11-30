@@ -242,7 +242,7 @@ function scaleAirLabels(zoom) {
   const bb = ov.getBounds(), z = zoom ?? map.getZoom();
   const pxPerUnit = ((bb.getEast() - bb.getWest()) * Math.pow(2, z)) / AIR.w; // screen pixels per drawing unit at this zoom
   const s = Math.min(1, AIR_TEXT_MAX_PX / (AIR_FONT * pxPerUnit));
-  if (airLastS && Math.abs(s / airLastS - 1) < 0.02) return; // under 2% change is invisible, and every change repaints the whole svg
+  if (s === airLastS) return;
   airLastS = s;
   for (const g of airLabels) {
     const t = s >= 1 ? "" : `translate(${g.px} ${g.py}) scale(${s}) translate(${-g.px} ${-g.py}) `;
@@ -316,10 +316,10 @@ function buildMap() {
     $("map").style.setProperty("--zs", String(Math.pow(2, zoom)));
     applyFixTextSize(st.fixTextSize, zoom);
   };
-  map.on("zoom", () => zoomVar(map.getZoom()));
+  map.on("zoom", () => { const z = map.getZoom(); zoomVar(z); scaleAirLabels(z); });
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
-  // Update labels and sizes after the non-animated zoom settles.
+  // Update visibility and tag layout after the zoom settles; airspace labels scale on each zoom event.
   map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); scaleAirLabels(); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
   zoomClasses();
   zoomVar(map.getZoom()); bindTagDrag();
