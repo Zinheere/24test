@@ -984,12 +984,12 @@ function renderFlightAtc() {
     return `<div class="row"><span>${stationLabel(p.airport, p.position)}</span><span>${p.holder ? esc(p.holder) + ` <span class="mute">${dur}</span>` : '<span class="mute">open</span>'}</span></div>`;
   };
   let h = stops.map(([tag, icao]) => {
-    const ctl = atcData.filter((p) => p.airport === icao).sort(byPos), atis = atisData.find((a) => a.airport === icao);
+    const ctl = atcData.filter((p) => p.airport === icao).sort(byAtcName), atis = atisData.find((a) => a.airport === icao);
     return `<div class="card fpa"><div class="row"><span><a class="lnk" data-ap="${esc(icao)}"><b>${esc(icao)}</b></a> <span class="tag">${tag}</span></span><span class="small mute">${atis ? `ATIS <b>${esc(atis.letter)}</b>` : "no ATIS"}</span></div>`
       + (ctl.length ? ctl.map(posRow).join("") : '<div class="mute small">No ATC positions listed</div>')
       + (atis ? `<details><summary>ATIS ${esc(atis.letter)}</summary><pre>${esc((atis.lines || []).join("\n"))}</pre></details>` : "") + "</div>";
   }).join("");
-  const ctr = atcData.filter((p) => p.position === "CTR" && p.holder && !shown.has(p.airport));
+  const ctr = atcData.filter((p) => p.position === "CTR" && p.holder && !shown.has(p.airport)).sort(byAtcName);
   if (ctr.length) h += `<div class="card fpa"><b>Centre (en route) online</b><div class="ctr">${ctr.map((p) => `<div class="row"><span><a class="lnk" data-ap="${esc(p.airport)}">${esc(p.airport)}</a> ${stationLabel(p.airport, p.position)}</span><span>${esc(p.holder)}</span></div>`).join("")}</div></div>`;
   el.className = ""; el.innerHTML = h;
 }
@@ -1139,7 +1139,7 @@ function renderApCard() {
   const el = $("apCard"), icao = selectedAp;
   el.hidden = !icao;
   if (!icao) { el.innerHTML = ""; return; }
-  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byPos);
+  const ap = AP[icao], info = APINFO[icao], stations = Object.keys(info?.stations || {}).sort(), atis = atisData.find((a) => a.airport === icao), ctl = atcData.filter((p) => p.airport === icao).sort(byAtcName);
   let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">coordinates unavailable</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close airport" aria-label="Close airport">✕</button></div>`;
   if (stations.length) h += `<div class="mute small">Radio: ${stations.map((position) => stationLabel(icao, position)).join(" · ")}</div>`;
   if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }
@@ -1171,8 +1171,9 @@ function renderApCard() {
 // ---------- airport list (airports + ATC + ATIS in one place) ----------
 // One row per airport: who is on ATC, the ATIS letter, and bearing/distance from you. Pick a row (or a map marker) to open its card above the list.
 let apFilter = LS.get("apf", "all"), apListHtml = "";
-const POS_ORDER = { GND: 0, TWR: 1, CTR: 2 };
-const byPos = (x, y) => (POS_ORDER[x.position] ?? 9) - (POS_ORDER[y.position] ?? 9);
+const byAtcName = (a, b) => Number(!a.holder) - Number(!b.holder)
+  || String(a.holder || "").localeCompare(String(b.holder || ""), undefined, { sensitivity: "base" })
+  || a.position.localeCompare(b.position);
 function syncApFilter() {
   if (!["all", "atc", "route"].includes(apFilter)) apFilter = "all";
   document.querySelectorAll("#apFilter button").forEach((b) => { const on = b.dataset.f === apFilter; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
@@ -1187,14 +1188,12 @@ function renderApList() {
   keys.delete(""); keys.delete("N/A");
   let rows = [...keys].map((icao) => {
     const ap = AP[icao];
-    return { icao, ap, info: APINFO[icao], ctl: atcData.filter((p) => p.airport === icao).sort(byPos), s: staffState(icao), atis: atisData.find((a) => a.airport === icao), e: ME?.position && ap ? etaTo(ME, ap) : null, tag: icao === dep ? "DEP" : icao === arr ? "ARR" : "" };
+    return { icao, ap, info: APINFO[icao], ctl: atcData.filter((p) => p.airport === icao).sort(byAtcName), s: staffState(icao), atis: atisData.find((a) => a.airport === icao), e: ME?.position && ap ? etaTo(ME, ap) : null, tag: icao === dep ? "DEP" : icao === arr ? "ARR" : "" };
   });
   const total = rows.length;
   rows = rows.filter((r) => (apFilter !== "atc" || r.s !== "off") && (apFilter !== "route" || r.tag)
     && (!q || r.icao.toLowerCase().includes(q) || String(r.info?.name || "").toLowerCase().includes(q) || String(r.info?.iata || "").toLowerCase().includes(q) || r.ctl.some((p) => String(p.holder || "").toLowerCase().includes(q))));
-  const rank = { controlled: 0, topdown: 1, off: 2 };
-  // your departure and arrival first, then airports with ATC (tower before partial), then nearest to you, then A-Z
-  rows.sort((x, y) => (!!y.tag - !!x.tag) || (x.tag < y.tag ? 1 : x.tag > y.tag ? -1 : 0) || rank[x.s] - rank[y.s] || ((x.e?.d ?? Infinity) - (y.e?.d ?? Infinity)) || x.icao.localeCompare(y.icao));
+  rows.sort((x, y) => x.icao.localeCompare(y.icao));
   const chip = (p) => `<span class="chip${p.holder ? (p.position === "TWR" ? " tw" : " gn") : ""}">${stationLabel(p.airport, p.position)}${p.holder ? " " + esc(p.holder) : ""}</span>`;
   let out = rows.map((r) => `<button type="button" class="aprow${r.icao === selectedAp ? " sel" : ""}" data-ap="${esc(r.icao)}">`
     + `<span class="apmain"><i class="d ${r.s}"></i><b class="icao">${esc(r.icao)}</b>${r.info?.name ? `<span class="small mute">${esc(r.info.name)}</span>` : ""}${r.tag ? `<span class="tag">${r.tag}</span>` : ""}<span class="grow"></span>`
