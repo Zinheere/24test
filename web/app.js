@@ -1310,17 +1310,41 @@ function dismissToast(d) {
     animateToastMoves(box, before);
   }, 180);
 }
-function toast(html, cls = "", ms = 9000) {
+function toast(html, cls = "", ms = 9000, onClick) {
   const box = $("toasts"), d = document.createElement("div");
   const before = toastPositions(box);
-  d.className = "toast " + cls; d.innerHTML = html; d.onclick = () => dismissToast(d);
+  d.className = "toast " + cls; d.innerHTML = html; d.onclick = (event) => onClick ? onClick(event, d) : dismissToast(d);
   box.appendChild(d);
-  while (box.children.length > 5) box.firstChild.remove();
+  while (box.children.length > 5) {
+    const oldest = [...box.children].find((item) => !item.classList.contains("update")) || box.firstChild;
+    oldest.remove();
+  }
   animateToastMoves(box, before);
-  setTimeout(() => dismissToast(d), ms);
+  if (ms > 0) setTimeout(() => dismissToast(d), ms);
 }
 function notify(title, body) {
   try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification(title, { body }); } catch { /* unsupported */ }
+}
+let updateCheckRunning = false, updateToastShown = false;
+async function checkForUpdate() {
+  if (updateCheckRunning || updateToastShown) return;
+  updateCheckRunning = true;
+  try {
+    const pageVersion = $("appVersion")?.textContent.trim().replace(/^v/, "");
+    if (!pageVersion || pageVersion.includes("__")) return;
+    const response = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`Version check failed (${response.status})`);
+    const { version } = await response.json();
+    if (typeof version !== "string" || version === pageVersion) return;
+    updateToastShown = true;
+    toast(`A new version (${esc(version)}) is available. <button type="button" class="toast-action">Reload page</button>`, "update", 0, (event) => {
+      if (event.target.closest(".toast-action")) location.reload();
+    });
+  } catch (error) {
+    console.warn("Could not check for app updates", error);
+  } finally {
+    updateCheckRunning = false;
+  }
 }
 
 // ---------- update cycle ----------
@@ -1629,4 +1653,7 @@ function bindUI() {
   applyHash(true);
   bootStage("Connecting to live traffic", 88);
   connect();
+  checkForUpdate();
+  setInterval(checkForUpdate, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
 })();

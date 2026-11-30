@@ -463,6 +463,7 @@ http.createServer((req, res) => {
 
   if (url.pathname === "/api/health")
     return json(res, 200, {
+      version: APP_VERSION,
       ...status(),
       lastUpdate: { main: S.main.updatedAt, event: S.event.updatedAt },
       clients: clients.size, flightPlans: S.plans.size,
@@ -512,6 +513,7 @@ http.createServer((req, res) => {
       buf = Buffer.from(html);
     }
     const headers = { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" };
+    if (rel === "/index.html") headers["Cache-Control"] = "no-cache";
     // map tiles never change once written (the page asks for them with ?v=<build time>), so browsers can keep them; meta.json stays fresh
     if (rel.startsWith("/assets/tiles/") && rel !== "/assets/tiles/meta.json") headers["Cache-Control"] = "public, max-age=604800, immutable";
     res.writeHead(200, headers);

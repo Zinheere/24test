@@ -220,6 +220,8 @@ section[data-pane] { animation:fade .16s ease-out; }
 .toast { background:var(--glass); backdrop-filter:blur(8px); border:1px solid var(--line); border-left:4px solid var(--acc); border-radius:10px; padding:9px 13px; pointer-events:auto; box-shadow:var(--shadow); cursor:pointer; animation:slide .3s cubic-bezier(.2,.8,.2,1); }
 .toast.leaving { animation:none; opacity:0; transform:translateX(-12px); transition:opacity .18s ease-out, transform .18s ease-out; }
 .toast.warn { border-left-color:var(--warn); } .toast.bad { border-left-color:var(--bad); }
+.toast.update { cursor:default; }
+.toast .toast-action { margin-left:10px; padding:4px 8px; min-height:28px; font-size:12px; }
 #mapbtns { position:absolute; z-index:1000; top:12px; right:12px; display:flex; flex-direction:column; gap:8px; }
 #mapbtns button { width:40px; height:40px; padding:0; background:var(--glass); backdrop-filter:blur(8px); border-radius:10px; box-shadow:var(--shadow); }
 #mapbtns button.on { background:var(--acc); }
