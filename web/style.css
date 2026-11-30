@@ -16,7 +16,6 @@
 }
 /* accent colours (Settings → Display). Each has a bright version for dark and a deeper one for light, so text on it stays readable in both.
    The light rules are written to out-rank the dark ones. Blue is the default and needs no attribute. */
-:root[data-accent="teal"]   { --acc:#2dd4bf; --acc-ink:#03211d; }  :root[data-theme="light"][data-accent="teal"]   { --acc:#0f766e; --acc-ink:#fff; }
 :root[data-accent="green"]  { --acc:#4ade80; --acc-ink:#04200f; }  :root[data-theme="light"][data-accent="green"]  { --acc:#15803d; --acc-ink:#fff; }
 :root[data-accent="amber"]  { --acc:#fbbf24; --acc-ink:#241800; }  :root[data-theme="light"][data-accent="amber"]  { --acc:#b45309; --acc-ink:#fff; }
 :root[data-accent="violet"] { --acc:#a78bfa; --acc-ink:#140a33; }  :root[data-theme="light"][data-accent="violet"] { --acc:#6d28d9; --acc-ink:#fff; }
@@ -32,7 +31,6 @@
 .swatches button.sw[aria-checked="true"] { border-color:var(--fg); }
 .swatches button.sw[aria-checked="true"]::after { content:"✓"; position:absolute; inset:0; display:grid; place-items:center; font-size:14px; font-weight:700; color:var(--sw-ink); }
 .sw[data-a="blue"]   { --sw:#4cc2ff; --sw-ink:#04121c; } [data-theme="light"] .sw[data-a="blue"]   { --sw:#0a7bc4; --sw-ink:#fff; }
-.sw[data-a="teal"]   { --sw:#2dd4bf; --sw-ink:#03211d; } [data-theme="light"] .sw[data-a="teal"]   { --sw:#0f766e; --sw-ink:#fff; }
 .sw[data-a="green"]  { --sw:#4ade80; --sw-ink:#04200f; } [data-theme="light"] .sw[data-a="green"]  { --sw:#15803d; --sw-ink:#fff; }
 .sw[data-a="amber"]  { --sw:#fbbf24; --sw-ink:#241800; } [data-theme="light"] .sw[data-a="amber"]  { --sw:#b45309; --sw-ink:#fff; }
 .sw[data-a="orange"] { --sw:#fb923c; --sw-ink:#2a1100; } [data-theme="light"] .sw[data-a="orange"] { --sw:#c2410c; --sw-ink:#fff; }
@@ -40,6 +38,13 @@
 .sw[data-a="pink"]   { --sw:#f472b6; --sw-ink:#2e0820; } [data-theme="light"] .sw[data-a="pink"]   { --sw:#be185d; --sw-ink:#fff; }
 .sw[data-a="violet"] { --sw:#a78bfa; --sw-ink:#140a33; } [data-theme="light"] .sw[data-a="violet"] { --sw:#6d28d9; --sw-ink:#fff; }
 .sw[data-a="slate"]  { --sw:#cbd5e1; --sw-ink:#0f172a; } [data-theme="light"] .sw[data-a="slate"]  { --sw:#334155; --sw-ink:#fff; }
+.accent-options { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.custom-swatch { display:grid; place-items:center; width:30px; height:30px; border:2px solid transparent; border-radius:50%; box-shadow:inset 0 0 0 2px var(--panel2); background:var(--custom-swatch, var(--panel2)); color:var(--custom-swatch-ink, var(--fg)); position:relative; cursor:pointer; }
+.custom-swatch:hover { border-color:var(--line2); transform:scale(1.08); }
+.custom-swatch.active { border-color:var(--fg); }
+.custom-swatch:focus-within { outline:2px solid var(--acc); outline-offset:2px; }
+.custom-swatch span { font-size:16px; line-height:1; pointer-events:none; }
+.custom-swatch input[type=color] { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
 * { box-sizing:border-box; }
 html,body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
 body { display:grid; grid-template-columns:minmax(0,1fr) var(--side, clamp(330px,26vw,400px)); } /* --side is set by the drag handle (ux.js) */
@@ -222,14 +227,10 @@ section[data-pane] { animation:fade .16s ease-out; }
 #replaybar button { min-height:34px; }
 #mapwrap:has(#replaybar:not([hidden])) .leaflet-bottom { bottom:62px; }
 #mapwrap:has(#replaybar:not([hidden])) #coords { bottom:79px; } /* stays level with the zoom buttons when the replay bar lifts them */
-.leaflet-container { cursor:grab; font:inherit; } .measuring .leaflet-container, #map.measuring { cursor:crosshair; }
-.mtip { background:var(--glass); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow); font-weight:600; }
+.leaflet-container { cursor:grab; font:inherit; }
 .leaflet-bar { border:1px solid var(--line) !important; box-shadow:var(--shadow) !important; border-radius:10px !important; overflow:hidden; }
 .leaflet-bar a, .leaflet-bar a:hover { background:var(--glass); color:var(--fg); border-bottom-color:var(--line); backdrop-filter:blur(8px); width:36px; height:36px; line-height:36px; }
 .leaflet-bar a:hover { color:var(--acc); }
-/* labels on measured and right-click lines: no pointer arrow, and no fade-in so headings appear the instant the line does */
-.mtip::before { display:none !important; }
-.mtip.leaflet-tooltip { transition:none; }
 
 /* ---------- resizable side panel (drag its edge; ux.js) ---------- */
 #sideResize { position:fixed; z-index:1100; top:0; bottom:0; right:var(--side, clamp(330px,26vw,400px)); width:14px; margin-right:-7px; cursor:col-resize; touch-action:none; outline:none; }

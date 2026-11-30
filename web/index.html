@@ -13,7 +13,7 @@
 <meta name="twitter:title" content="Map24">
 <meta name="twitter:description" content="Follow live PTFS aircraft, explore airports and ATC, and replay recent flights on an interactive map.">
 <title>Map24: Live PTFS Air Traffic Map</title>
-<script>try { var a = JSON.parse(localStorage.getItem("map24.accent")); if (a) document.documentElement.dataset.accent = a; } catch (e) {} /* accent colour before first paint (ux.js) */
+<script>try { var a = JSON.parse(localStorage.getItem("map24.accent")); if (/^#[\da-f]{6}$/i.test(a)) { var n = parseInt(a.slice(1), 16), c = function(s) { var v = ((n >> s) & 255) / 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }, y = .2126 * c(16) + .7152 * c(8) + .0722 * c(0); document.documentElement.style.setProperty("--acc", a); document.documentElement.style.setProperty("--acc-ink", y > .179 ? "#0d1218" : "#fff"); } else if (a) document.documentElement.dataset.accent = a; } catch (e) {} /* accent colour before first paint (ux.js) */
 try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {} /* theme before first paint, so the loading screen has the right colours */</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
@@ -122,13 +122,6 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     <div data-sub="tools">
       <h3>Tools</h3>
       <div class="tcard">
-        <div class="thead"><b>Measure</b><span class="mute small">Key <kbd>M</kbd></span></div>
-        <div class="hint">Click two points on the map to get the distance and the bearing between them.</div>
-        <div class="row" style="gap:8px"><button id="btnMeasure">Measure distance</button><span id="measureOut" class="mute small"></span></div>
-        <div class="hint">Quick line: <b>right-click and drag</b> on the map. It shows the heading at each end and the distance in the middle, and goes away when you let go.</div>
-      </div>
-
-      <div class="tcard">
         <div class="thead"><b>Replay</b></div>
         <div class="hint">Watch the last few minutes of traffic again, then jump back to live.</div>
         <div class="row" style="gap:8px">
@@ -154,7 +147,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
       <div class="sgrp">
         <h3>Display</h3>
         <div class="field"><label for="setTheme">Theme</label><select id="setTheme" data-seg><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
-        <div class="field"><label id="lblAccent">Accent colour</label><div id="accentRow" class="swatches" role="radiogroup" aria-labelledby="lblAccent"></div></div>
+        <div class="field"><label id="lblAccent">Accent colour</label><div class="accent-options"><div id="accentRow" class="swatches" role="radiogroup" aria-labelledby="lblAccent"></div><label class="custom-swatch" title="Choose custom accent colour"><input type="color" id="customAccent" value="#4cc2ff" aria-label="Choose custom accent colour"><span aria-hidden="true">✎</span></label></div></div>
         <div class="field"><label for="setUnits">Units</label><select id="setUnits" data-seg><option value="av">ft · kt · NM</option><option value="met">m · km/h · km</option></select></div>
         <div class="field"><label for="setCallsign">Callsign format</label><select id="setCallsign" data-seg><option value="short">Shortened</option><option value="full">Full (spoken)</option></select><small class="fh">Expands recognized airline codes; unknown codes keep the flight-plan callsign. Without a flight plan, shows the in-game callsign.</small></div>
         <label class="field suf-wrap">Airspace opacity<span class="suf"><input type="range" id="setAirspaceOp" min="5" max="100" step="5" style="width:100%;margin:0"><i></i></span></label>
@@ -218,15 +211,13 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
     <dl class="keys">
       <dt><kbd>/</kbd></dt><dd>Search aircraft</dd>
       <dt><kbd>F</kbd></dt><dd>Follow my aircraft</dd>
-      <dt><kbd>M</kbd></dt><dd>Measure distance</dd>
       <dt><kbd>S</kbd></dt><dd>Hide or show the side panel</dd>
       <dt><kbd>0</kbd></dt><dd>Fit the whole map</dd>
-      <dt><kbd>Esc</kbd></dt><dd>Clear selection, close the airport or stop a tool</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Clear selection or close the airport</dd>
       <dt><kbd>?</kbd></dt><dd>Show or hide this list</dd>
     </dl>
     <h3>On the map</h3>
     <dl class="keys">
-      <dt>Right-drag</dt><dd>Draw a line with the heading at each end and the distance</dd>
       <dt>Click a position</dt><dd>Copy the stud coordinates shown next to the zoom buttons</dd>
       <dt>Drag the panel edge</dt><dd>Resize the side panel. Double-click it to reset</dd>
     </dl>

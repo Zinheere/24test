@@ -1,4 +1,4 @@
-# Map24 (v1.3.0)
+# Map24 (v1.3.4)
 
 Node server holds one upstream connection to 24data, caches state, and fans out to browsers over SSE. The frontend is a static Leaflet map.
 
@@ -26,13 +26,13 @@ A big `map.png` is slow to load and heavy to zoom. Cut it into tiles once and th
 The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, and falls back to the single image when it does not. Delete `web/assets/tiles` to go back. Re-run `npm run tiles` whenever `map.png` changes; changing `bounds` does **not** need new tiles.
 
 ## Shortcuts
-`/` search · `F` follow · `M` measure · `S` hide/show side panel · `0` fit map · `Esc` clear (closes the open airport too) · `?` list all shortcuts
+`/` search · `F` follow · `S` hide/show side panel · `0` fit map · `Esc` clear (closes the open airport too) · `?` list all shortcuts
 
 ## Side panel
 - **Drag its inner edge** to make it wider or narrower (taller or shorter on a phone, where it sits under the map). Double-click the edge to reset. With the edge focused, arrow keys resize (Shift = bigger steps). The size is remembered.
 - The **Airports & ATC** tab is one list: every airport with who is on ATC, the ATIS letter and the bearing/distance from you. Filter by *All*, *ATC online* (also hides unstaffed airports on the map) or *My route*. Pick an airport (or click it on the map) to open its card at the top: ATC and queues, ATIS, wind and runway components, inbound and ground traffic. Search matches airport codes and controller names; Enter opens the first match.
-- The **Tools** tab has two halves. *Tools*: measure, replay, share a link, and place airports and waypoints. *Settings*: display, trails, alerts, fuel and planning. Every setting saves the moment you change it, and *Reset settings* puts them all back to their defaults.
-- Display settings include a persistent fixes visibility toggle and adjustable fix-label size; fix labels remain visible at every zoom level and shrink as you zoom in.
+- The **Tools** tab has two halves. *Tools*: replay, share a link, and place airports and waypoints. *Settings*: display, trails, alerts, fuel and planning. Every setting saves the moment you change it, and *Reset settings* puts them all back to their defaults.
+- Display settings include preset and custom accent colours, a persistent fixes visibility toggle, and adjustable fix-label size; fix labels remain visible at every zoom level and shrink as you zoom in.
 
 ## API
 - `GET /api/snapshot?server=main|event`

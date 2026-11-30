@@ -841,59 +841,6 @@ function drawVectors() {
   }
 }
 
-// ---------- right-click lines ----------
-// Press the right mouse button on the map, drag, and let go: a line stays with the heading at each end (outbound at the start,
-// the reciprocal at the finish) and the distance in the middle. Right-click on a line, without dragging, to remove it.
-// Right-drag on the map draws a quick line that goes away when the button is released.
-const rcLines = []; // { a, b, g }: stud points and the layer group drawn for them
-let rcLayer = null;
-const hdgSide = (h) => (h >= 45 && h < 135 ? "left" : h >= 135 && h < 225 ? "top" : h >= 225 && h < 315 ? "right" : "bottom"); // label sits on the side away from the line
-function drawRcLine(g, a, b) {
-  g.clearLayers();
-  const h = brg(a, b), r = (h + 180) % 360, col = "#4cc2ff";
-  L.polyline([ll(a), ll(b)], { color: col, weight: 2, opacity: 0.95, interactive: false }).addTo(g);
-  const tip = (p, text, dir) => L.circleMarker(ll(p), { radius: 3, color: col, weight: 2, fillColor: col, fillOpacity: 1, interactive: false }).addTo(g)
-    .bindTooltip(text, { permanent: true, direction: dir, className: "mtip", offset: [0, 0] });
-  tip(a, `${pad3(h)}°`, hdgSide(h));
-  tip(b, `${pad3(r)}°`, hdgSide(r));
-  L.circleMarker(ll({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), { radius: 0, opacity: 0, fillOpacity: 0, interactive: false }).addTo(g)
-    .bindTooltip(U.dist(dNM(a, b)), { permanent: true, direction: "center", className: "mtip" });
-}
-function bindRightLines() {
-  rcLayer = L.layerGroup().addTo(map);
-  const c = map.getContainer();
-  let d = null; // the line being drawn: { id, a, b, g, x, y, moved }
-  c.addEventListener("contextmenu", (e) => e.preventDefault());
-  const pt = (e) => { const p = map.mouseEventToLatLng(e); return { x: p.lng, y: -p.lat }; };
-  c.addEventListener("pointerdown", (e) => {
-    if (e.button !== 2 || mode || d || e.target.closest(".leaflet-control, #mapbtns, .mpop, #replaybar, #alignpanel")) return;
-    d = { id: e.pointerId, a: pt(e), b: null, g: L.layerGroup().addTo(rcLayer), x: e.clientX, y: e.clientY, moved: false };
-    try { c.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
-  });
-  c.addEventListener("pointermove", (e) => {
-    if (!d || e.pointerId !== d.id) return;
-    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 1) return; // a click, not a drag: the line and headings appear on the first pixel of movement
-    d.moved = true; d.b = pt(e);
-    drawRcLine(d.g, d.a, d.b);
-  });
-  const end = (e) => {
-    if (!d || e.pointerId !== d.id) return;
-    const cur = d; d = null;
-    if (e.type === "pointercancel" || cur.moved) { rcLayer.removeLayer(cur.g); return; } // the line only shows while the button is held: releasing removes it
-    // plain right-click (no drag): nothing is left on the map to remove, but any older kept line under the cursor is still cleared
-    rcLayer.removeLayer(cur.g);
-    const at = map.mouseEventToContainerPoint(e);
-    let best = null, bd = 12; // within 12 px
-    for (const l of rcLines) {
-      const k = L.LineUtil.pointToSegmentDistance(at, map.latLngToContainerPoint(ll(l.a)), map.latLngToContainerPoint(ll(l.b)));
-      if (k < bd) { bd = k; best = l; }
-    }
-    if (best) { rcLayer.removeLayer(best.g); rcLines.splice(rcLines.indexOf(best), 1); }
-  };
-  c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
-}
-const redrawRcLines = () => rcLines.forEach((l) => drawRcLine(l.g, l.a, l.b)); // after a units change, so the distance label follows
-
 // ---------- airports on the map ----------
 function staffState(icao) {
   const ps = atcData.filter((p) => p.airport === icao && p.holder);
@@ -1334,24 +1281,6 @@ function connect() {
   es.onerror = () => { $("badge").textContent = "reconnecting"; $("badge").className = "badge off"; if (!BOOT.done) { bootStage("Live feed unavailable, opening the map", 95); setTimeout(bootDone, 1500); } };
 }
 
-// ---------- map palette popovers (replay, accent colour) ----------
-// A palette button opens a small panel beside it. Only one is open at a time; a click elsewhere or Esc closes it.
-const POPS = [["replayPop", "btnReplay"], ["accentPop", "btnAccent"]];
-function popOpen() { return POPS.some(([p]) => $(p) && !$(p).hidden); }
-function closePops() {
-  POPS.forEach(([p, b]) => { if ($(p)) $(p).hidden = true; if ($(b)) $(b).setAttribute("aria-expanded", "false"); });
-}
-function togglePop(popId, btnId) {
-  const pop = $(popId), btn = $(btnId), open = pop.hidden;
-  closePops();
-  if (!open) return;
-  const w = $("mapwrap").getBoundingClientRect(), r = btn.getBoundingClientRect();
-  pop.style.top = Math.max(8, r.top - w.top) + "px";
-  pop.style.right = Math.round(w.right - r.left + 8) + "px";
-  pop.hidden = false; btn.setAttribute("aria-expanded", "true");
-}
-document.addEventListener("pointerdown", (e) => { if (popOpen() && !e.target.closest(".mpop, #mapbtns button")) closePops(); });
-
 // ---------- replay ----------
 async function loadReplay() {
   $("rpInfo").textContent = "Loading…";
@@ -1363,7 +1292,7 @@ async function loadReplay() {
     [liveLayer, trailLayer, vecLayer].forEach((g) => map.removeLayer(g)); replayLayer.addTo(map);
     $("rpSlider").max = j.frames.length - 1; $("rpSlider").value = replay.i;
     $("replaybar").hidden = false; $("rpPlay").textContent = "▶";
-    $("rpInfo").textContent = `${j.frames.length} frames loaded.`; $("btnReplay").classList.add("on");
+    $("rpInfo").textContent = `${j.frames.length} frames loaded.`;
     drawFrame();
   } catch (e) { $("rpInfo").textContent = "Could not load history."; }
 }
@@ -1394,7 +1323,7 @@ function exitReplay(silent) {
   clearInterval(replay.timer); replay = null;
   map.removeLayer(replayLayer); replayLayer.clearLayers();
   [trailLayer, vecLayer, liveLayer].forEach((g) => g.addTo(map));
-  $("replaybar").hidden = true; $("btnReplay").classList.remove("on");
+  $("replaybar").hidden = true;
   if (!silent) { drawAll(); $("rpInfo").textContent = ""; }
 }
 
@@ -1436,7 +1365,7 @@ function bindKeys() {
     const tag = (e.target.tagName || "").toLowerCase(), typing = tag === "input" || tag === "textarea" || tag === "select";
     if (e.key === "Escape") {
       if (typing) { e.target.blur(); return; }
-      if (popOpen()) closePops(); else if (selected) deselect(); else if (selectedAp) closeAirport();
+      if (selected) deselect(); else if (selectedAp) closeAirport();
       return;
     }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1493,7 +1422,7 @@ function bindUI() {
 
   // settings
   bind("setTheme", "theme", "sel", () => { document.documentElement.dataset.theme = st.theme; });
-  bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); redrawRcLines(); });
+  bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); });
   bind("setCallsign", "callsign", "sel", () => { drawAll(); if (replay) drawFrame(); afterUpdate(true); });
   // airspace overlay: a quick button on the map toggles it; the settings panel only has the opacity slider (moves live while dragging)
   const syncAirspace = () => {
@@ -1507,7 +1436,6 @@ function bindUI() {
   $("setAirspaceOp").addEventListener("input", (e) => mapImage?.airspace?.setOpacity((+e.target.value || 0) / 100));
   $("btnAirspace").onclick = () => { save("airspace", !st.airspace); syncAirspace(); };
   syncAirspace();
-  bindRightLines(); // right-drag on the map draws a line with headings at both ends
   bind("setLabels", "labels", "sel", drawAll);
   bind("setLabelSize", "labelSize", "sel", applyScales);
   bind("setIconSize", "iconSize", "sel", applyScales);
@@ -1542,9 +1470,8 @@ function bindUI() {
     toast(r === "granted" ? "Notifications enabled (shown when this tab is in the background)." : "Notifications were not allowed.");
   };
 
-  // replay (button in the map palette opens a small panel) / share
-  $("btnReplay").onclick = () => togglePop("replayPop", "btnReplay");
-  $("rpLoad").onclick = async () => { await loadReplay(); if (replay) closePops(); };
+  // replay / share
+  $("rpLoad").onclick = loadReplay;
   $("rpPlay").onclick = toggleReplayPlay;
   $("rpLive").onclick = () => exitReplay(false);
   $("rpSlider").addEventListener("input", (e) => { if (replay) { replay.i = +e.target.value; drawFrame(); } });

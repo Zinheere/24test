@@ -174,24 +174,49 @@
     apply();
   }
 
-  // Accent colour: a row of round swatches under Settings → Display. The choice is saved as "map24.accent" and applied as data-accent on <html>
-  // (the small script in index.html applies it before first paint). Blue is the default and needs no attribute; each colour has a dark and a light version in style.css.
+  // Accent colour: preset swatches and a custom picker under Settings → Display. The choice is saved as "map24.accent".
   function accent() {
     const row = $("accentRow");
     if (!row) return;
-    const LIST = [["blue", "Blue"], ["teal", "Teal"], ["green", "Green"], ["amber", "Amber"], ["orange", "Orange"], ["rose", "Rose"], ["pink", "Pink"], ["violet", "Violet"], ["slate", "Slate"]];
+    const customInput = $("customAccent"), root = document.documentElement;
+    const LIST = [["blue", "Blue"], ["green", "Green"], ["amber", "Amber"], ["orange", "Orange"], ["rose", "Rose"], ["pink", "Pink"], ["violet", "Violet"], ["slate", "Slate"]];
+    const customInk = (hex) => {
+      const n = parseInt(hex.slice(1), 16), c = (s) => {
+        const v = ((n >> s) & 255) / 255;
+        return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+      };
+      return .2126 * c(16) + .7152 * c(8) + .0722 * c(0) > .179 ? "#0d1218" : "#fff";
+    };
+    const setCustomSwatch = (hex) => {
+      customInput.parentElement.style.setProperty("--custom-swatch", hex);
+      customInput.parentElement.style.setProperty("--custom-swatch-ink", customInk(hex));
+    };
     const apply = (a, persist) => {
-      if (!LIST.some(([k]) => k === a)) a = "blue";
-      if (a === "blue") delete document.documentElement.dataset.accent; else document.documentElement.dataset.accent = a;
+      const custom = /^#[\da-f]{6}$/i.test(a);
+      if (!custom && !LIST.some(([k]) => k === a)) a = "blue";
+      if (custom) {
+        delete root.dataset.accent;
+        root.style.setProperty("--acc", a);
+        root.style.setProperty("--acc-ink", customInk(a));
+        customInput.value = a;
+        setCustomSwatch(a);
+      } else {
+        root.style.removeProperty("--acc");
+        root.style.removeProperty("--acc-ink");
+        if (a === "blue") delete root.dataset.accent; else root.dataset.accent = a;
+      }
       [...row.children].forEach((b) => { const on = b.dataset.a === a; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
+      customInput.parentElement.classList.toggle("active", custom);
       if (persist) { st.accent = a; LS.set("accent", a); }
     };
+    setCustomSwatch(customInput.value);
     LIST.forEach(([k, name]) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "sw"; b.dataset.a = k; b.title = name; b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
       b.addEventListener("click", () => { apply(k, true); row.dispatchEvent(new Event("change", { bubbles: true })); }); // the change event makes the "✓ Saved" note show
       row.appendChild(b);
     });
+    customInput.addEventListener("input", () => apply(customInput.value, true));
     row.addEventListener("keydown", (e) => { // arrow keys move between swatches, like a radio group
       const i = [...row.children].indexOf(document.activeElement);
       if (i < 0 || !/^Arrow(Right|Left|Up|Down)$/.test(e.key)) return;
