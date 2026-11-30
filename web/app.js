@@ -80,7 +80,7 @@ setTimeout(bootDone, 12000);
 
 // ---------- settings ----------
 const DEFAULTS = { me: "", follow: true, theme: "dark", accent: "blue", airspace: true, airspaceOpacity: 60, units: "av", labels: "full", callsign: "short", vec: "all", turnVec: true, trails: true, trailLen: 36, radius: 1, proxNm: 1, proxFt: 1000, watch: "", burn: 0, reserve: 45, cruise: 250 }; // trailLen: points kept for unselected flights, 36 x 5 s = 3 min; turnVec: speed vectors curve when the aircraft turns; airspace*: show assets/airspace.svg over the map and its opacity
-Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true, fixes: true, fixTextSize: 10 }); // iconSize / labelSize: multipliers for plane icons and tags; fixes: show navigation fixes; fixTextSize: small base fix-label size in px
+Object.assign(DEFAULTS, { iconSize: 1, labelSize: 1, ground: true, tagKeep: true, fixes: true, fixTextSize: 10, fixColor: "#4cc2ff" }); // iconSize / labelSize: multipliers for plane icons and tags; fixes: show navigation fixes; fixTextSize: small base fix-label size in px
 const st = {};
 for (const k of Object.keys(DEFAULTS)) st[k] = LS.get(k, DEFAULTS[k]);
 const save = (k, v) => { st[k] = v; LS.set(k, v); };
@@ -517,6 +517,12 @@ function applyFixTextSize(size = st.fixTextSize, zoom = map?.getZoom() ?? 0) {
   $("map")?.style.setProperty("--wpl-size", `${rendered}px`);
   const readout = $("fixTextSizeValue");
   if (readout) readout.textContent = `${Math.round(base)} px`;
+}
+function applyFixColor(color = st.fixColor) {
+  const value = typeof color === "string" && /^#[\da-f]{6}$/i.test(color) ? color : DEFAULTS.fixColor;
+  document.documentElement.style.setProperty("--fix-color", value);
+  const input = $("setFixColor");
+  if (input && input.value !== value) input.value = value;
 }
 // where the leader line ends: the point of the tag's box nearest the icon's centre, or null when the centre is inside the box (no line needed)
 function tagLineEnd(to) {
@@ -1592,6 +1598,9 @@ function bindUI() {
   bind("setFixTextSize", "fixTextSize", "num", applyFixTextSize);
   $("setFixTextSize").addEventListener("input", (e) => applyFixTextSize(+e.target.value));
   applyFixTextSize();
+  bind("setFixColor", "fixColor", "sel", applyFixColor);
+  $("setFixColor").addEventListener("input", (e) => applyFixColor(e.target.value));
+  applyFixColor();
   bind("setGround", "ground", "chk", drawAll);
   bind("setTagKeep", "tagKeep", "chk", () => { if (st.tagKeep) persistTags(); else LS.set("tags", null); });
   bind("setVec", "vec", "sel", drawVectors);

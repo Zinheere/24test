@@ -1,4 +1,4 @@
-# Map24 (v1.3.24)
+# Map24 (v1.3.26)
 
 Node server holds one upstream connection to 24data, caches state, and fans out to browsers over SSE. The frontend is a static Leaflet map.
 
@@ -34,7 +34,7 @@ The map uses the tiles automatically when `web/assets/tiles/meta.json` exists, a
 - In the **Flight** tab, enter a fix or airport code under **Direct to fix or airport** to get the heading and distance from your aircraft.
 - Open tabs check for deployed versions and show a reload toast when an update is available.
 - Replay is available from the map button column; select a local time range or leave it blank to load all available history. The **Tools** tab contains share and airport/waypoint placement tools, while **Settings** contains display, trails, alerts, fuel and planning.
-- Display settings include preset and custom accent colours, a persistent fixes visibility toggle, and adjustable fix-label size; fix labels remain visible at every zoom level and shrink as you zoom in.
+- Display settings include preset and custom accent colours, a separate fix colour, a persistent fixes visibility toggle, and adjustable fix-label size; fix labels remain visible at every zoom level and shrink as you zoom in.
 
 ## API
 - `GET /api/snapshot?server=main|event`

@@ -2,7 +2,7 @@
 :root {
   color-scheme: dark;
   --bg:#0d1218; --panel:#131a24; --panel2:#19222f; --line:#253043; --line2:#33425a;
-  --fg:#e8edf4; --mute:#8d9ab0; --acc:#4cc2ff; --acc-ink:#04121c; --fix-color:var(--acc);
+  --fg:#e8edf4; --mute:#8d9ab0; --acc:#4cc2ff; --acc-ink:#04121c; --fix-color:#4cc2ff;
   --bad:#ff5a5a; --warn:#ffb020; --ok:#3ddc84; --mapbg:#3c5a7e;
   --glass:rgba(13,18,24,.84); --shadow:0 8px 26px rgba(0,0,0,.42);
   --r:10px; --r-sm:7px; --ring:0 0 0 3px color-mix(in srgb, var(--acc) 28%, transparent);
@@ -48,6 +48,7 @@
 .icon-sprite { position:absolute; width:0; height:0; overflow:hidden; }
 .icon { display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .icon-button { display:grid; place-items:center; }
+#setFixColor { display:block; width:52px; height:36px; padding:3px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--bg); cursor:pointer; }
 .custom-swatch input[type=color] { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
 * { box-sizing:border-box; }
 html,body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
