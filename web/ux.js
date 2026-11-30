@@ -212,7 +212,8 @@
     setCustomSwatch(customInput.value);
     LIST.forEach(([k, name]) => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "sw"; b.dataset.a = k; b.title = name; b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
+      b.type = "button"; b.className = "sw icon-button"; b.dataset.a = k; b.title = name; b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
+      b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>';
       b.addEventListener("click", () => { apply(k, true); row.dispatchEvent(new Event("change", { bubbles: true })); }); // the change event makes the "✓ Saved" note show
       row.appendChild(b);
     });

@@ -28,6 +28,7 @@ L.Marker.include({
 
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
+const uiIcon = (name) => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const LS = {
   // Saved under "map24."; settings saved before the rename (as "atc24.") are still read, so nothing is lost, and move over the next time they are saved.
@@ -151,7 +152,7 @@ const fitAirspace = (b) => {
   if (AIR.w && AIR.h) { const cx = (w + e) / 2, half = ((n - s) * (AIR.w / AIR.h)) / 2; w = cx - half; e = cx + half; }
   return [[s, w], [n, e]];
 };
-// Load the SVG to get its intrinsic dimensions and preserve its proportions in fitAirspace.
+// The svg is loaded as an element (not as an <img>) so its text can be rescaled on zoom. It also gives the drawing's shape (width and height), so fitAirspace can keep its proportions.
 async function loadAirspaceSvg() {
   try {
     const doc = new DOMParser().parseFromString(await (await fetch("assets/airspace.svg", { cache: "no-cache" })).text(), "image/svg+xml");
@@ -163,6 +164,92 @@ async function loadAirspaceSvg() {
     AIR.w = w; AIR.h = h;
     return document.importNode(el, true);
   } catch { return null; }
+}
+
+// ---------- airspace text scaling ----------
+// The airspace drawing grows with the map, so its names and frequencies would get huge when zoomed in. Their on-screen size is capped at AIR_TEXT_MAX_PX (the file draws them at
+// AIR_FONT units); zoomed out they keep the size the file gives them. Text that belongs together (a name and its frequency numbers, stacked or side by side) is scaled as ONE group,
+// about the nearest point on the boundary line. Spacing between name, number and line therefore shrinks by the same factor as the text and the look never changes.
+// The boundary lines use the same factor, so their thickness follows the text size instead of growing with the map.
+// A name and its frequency are drawn at slightly different angles in the file (up to about 2 degrees apart), so texts count as "together" when they are within AIR_GROUP_DEG of each other.
+// (A tighter limit left them in separate groups, each shrinking about its own point, so they drifted apart as you zoomed in.)
+const AIR_TEXT_MAX_PX = 20, AIR_FONT = 192, AIR_GROUP_DEG = 3;
+let airLabels = [], airLines = [], airLastS = 0;
+function pathSegments(d, out) { // straight segments of a path (the airspace file only uses M m L l H h V v Z z)
+  const tok = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || [];
+  let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0;
+  const num = () => parseFloat(tok[i++]);
+  while (i < tok.length) {
+    if (/[a-zA-Z]/.test(tok[i])) cmd = tok[i++]; else if (cmd === "M") cmd = "L"; else if (cmd === "m") cmd = "l";
+    let nx = x, ny = y;
+    switch (cmd) {
+      case "M": nx = num(); ny = num(); x = sx = nx; y = sy = ny; continue;
+      case "m": nx = x + num(); ny = y + num(); x = sx = nx; y = sy = ny; continue;
+      case "L": nx = num(); ny = num(); break;
+      case "l": nx = x + num(); ny = y + num(); break;
+      case "H": nx = num(); break;
+      case "h": nx = x + num(); break;
+      case "V": ny = num(); break;
+      case "v": ny = y + num(); break;
+      case "Z": case "z": nx = sx; ny = sy; break;
+      default: return; // curves are not used in this file
+    }
+    out.push([x, y, nx, ny]); x = nx; y = ny;
+  }
+}
+function nearestOnSegs(segs, px, py) {
+  let best = [px, py], bd = Infinity;
+  for (const [x1, y1, x2, y2] of segs) {
+    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+    const qx = x1 + t * dx, qy = y1 + t * dy, d = (qx - px) ** 2 + (qy - py) ** 2;
+    if (d < bd) { bd = d; best = [qx, qy]; }
+  }
+  return best;
+}
+function prepareAirLabels(svg) {
+  airLabels = []; airLines = []; airLastS = 0;
+  const segs = [];
+  svg.querySelectorAll("path").forEach((p) => {
+    pathSegments(p.getAttribute("d") || "", segs);
+    const sw = /stroke-width\s*:\s*([\d.]+)/.exec(p.getAttribute("style") || "")?.[1] ?? p.getAttribute("stroke-width"), w = parseFloat(sw);
+    if (w > 0) airLines.push({ el: p, w }); // the line's own thickness in drawing units (32 in the file), kept so it can be scaled with the text
+  });
+  const items = [];
+  svg.querySelectorAll("text").forEach((el) => {
+    const base = el.getAttribute("transform") || "";
+    const m = /rotate\(\s*([-+\d.eE]+)/.exec(base), rot = m ? parseFloat(m[1]) : 0;
+    const x = parseFloat(el.getAttribute("x")), y = parseFloat(el.getAttribute("y"));
+    if (!isFinite(x) || !isFinite(y)) return;
+    const c = Math.cos(rot * Math.PI / 180), s = Math.sin(rot * Math.PI / 180);
+    items.push({ el, base, rot, ax: x * c - y * s, ay: x * s + y * c }); // ax, ay: where the text starts, in the drawing's own coordinates
+  });
+  // group texts that share an angle and sit next to each other (union-find)
+  const parent = items.map((_, i) => i), find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    if (Math.abs(items[i].rot - items[j].rot) < AIR_GROUP_DEG && Math.hypot(items[i].ax - items[j].ax, items[i].ay - items[j].ay) < 1700) parent[find(i)] = find(j);
+  }
+  const groups = new Map();
+  items.forEach((it, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(it); });
+  for (const its of groups.values()) {
+    const cx = its.reduce((a, it) => a + it.ax, 0) / its.length, cy = its.reduce((a, it) => a + it.ay, 0) / its.length;
+    const [px, py] = segs.length ? nearestOnSegs(segs, cx, cy) : [cx, cy];
+    airLabels.push({ items: its, px, py });
+  }
+}
+function scaleAirLabels(zoom) {
+  const ov = mapImage?.airspace;
+  if (!airLabels.length || !AIR.w || !ov || !ov.getBounds || !map) return;
+  const bb = ov.getBounds(), z = zoom ?? map.getZoom();
+  const pxPerUnit = ((bb.getEast() - bb.getWest()) * Math.pow(2, z)) / AIR.w; // screen pixels per drawing unit at this zoom
+  const s = Math.min(1, AIR_TEXT_MAX_PX / (AIR_FONT * pxPerUnit));
+  if (airLastS && Math.abs(s / airLastS - 1) < 0.02) return; // under 2% change is invisible, and every change repaints the whole svg
+  airLastS = s;
+  for (const g of airLabels) {
+    const t = s >= 1 ? "" : `translate(${g.px} ${g.py}) scale(${s}) translate(${-g.px} ${-g.py}) `;
+    for (const it of g.items) it.el.setAttribute("transform", t + it.base);
+  }
+  for (const l of airLines) l.el.style.strokeWidth = String(l.w * s); // boundary lines get thinner by the same factor as the text, so line and text keep their proportions
 }
 // tools/make-tiles.mjs (npm run tiles) cuts the map into small tiles and writes assets/tiles/meta.json. When that file exists the map is
 // drawn from the tiles (only what is on screen, at the right detail); without it the single image is used, exactly as before.
@@ -203,13 +290,15 @@ function buildMap() {
   spPane.style.zIndex = 250; spPane.style.pointerEvents = "none";
   mapImage.airspace = L.imageOverlay("assets/airspace.svg", bounds, { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100 });
   if (st.airspace) mapImage.airspace.addTo(map);
-  // Once loaded, use the SVG itself so its boundaries and labels scale together as one overlay.
+  // Once the svg has loaded it replaces the plain image with the same drawing placed inline, so the label text (names and frequencies) can be scaled on zoom (scaleAirLabels).
   loadAirspaceSvg().then((svg) => {
     if (!svg) return; // no svg (or not valid): the plain image overlay stays
     const wasOn = map.hasLayer(mapImage.airspace);
     map.removeLayer(mapImage.airspace);
     mapImage.airspace = L.svgOverlay(svg, fitAirspace(bounds), { pane: "airspace", interactive: false, opacity: (st.airspaceOpacity ?? 60) / 100 });
+    prepareAirLabels(svg);
     if (wasOn || st.airspace) mapImage.airspace.addTo(map);
+    scaleAirLabels();
   });
   // (no outline rectangle: the image edge is left clean)
   map.fitBounds(bounds);
@@ -231,8 +320,8 @@ function buildMap() {
   map.on("zoom", () => zoomVar(map.getZoom()));
   // zl-low hides airport/waypoint names; zl-far (much further out) is the only level that hides the altitude/speed/type line on aircraft tags
   const zoomClasses = () => { const z = map.getZoom(); $("map").classList.toggle("zl-low", z < -3); $("map").classList.toggle("zl-far", z < -5); };
-  // Update visibility and tag layout after the zoom settles.
-  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
+  // Update labels and sizes after the non-animated zoom settles.
+  map.on("zoomend", () => { zoomClasses(); zoomVar(map.getZoom()); scaleAirLabels(); for (const cs of tagOff.keys()) layoutTagLine(cs); }); // zoom can hide a tag's second line, so re-measure dragged tags
   zoomClasses();
   zoomVar(map.getZoom()); bindTagDrag();
 }
@@ -1067,7 +1156,7 @@ function renderApCard() {
     if (ctrIndex < 0) ctl.push(mappedCtr); else ctl[ctrIndex] = mappedCtr;
   } else if (ctrIndex < 0) ctl.push({ airport: icao, position: "CTR", holder: null });
   ctl.sort(byAtcName);
-  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">coordinates unavailable</span>'}<span class="grow"></span><button type="button" class="ghost" data-act="apclose" title="Close airport" aria-label="Close airport">✕</button></div>`;
+  let h = `<div class="aphead"><b class="big">${esc(icao)}</b>${info?.name ? `<span class="mute">${esc(info.name)}${info.iata ? ` · ${esc(info.iata)}` : ""}</span>` : ""}${ap ? "" : ' <span class="mute small">coordinates unavailable</span>'}<span class="grow"></span><button type="button" class="ghost icon-button" data-act="apclose" title="Close airport" aria-label="Close airport">${uiIcon("close")}</button></div>`;
   if (stations.length) h += `<div class="mute small">Radio: ${stations.map((position) => stationLabel(icao, position)).join(" · ")}</div>`;
   if (ap && ME?.position) { const e = etaTo(ME, ap); h += `<div>From you: <b>${pad3(e.brg)}°</b> · <b>${U.dist(e.d)}</b>${e.ete != null ? ` · ETE ${fmtDur(e.ete)}` : ""}</div>`; }
   h += "<hr>" + (ctl.length ? ctl.map((p) => {
@@ -1281,7 +1370,7 @@ async function loadReplay() {
     replay = { frames: j.frames, i: j.frames.length - 1, timer: null, interval: j.interval };
     [liveLayer, trailLayer, vecLayer].forEach((g) => map.removeLayer(g)); replayLayer.addTo(map);
     $("rpSlider").max = j.frames.length - 1; $("rpSlider").value = replay.i;
-    $("replaybar").hidden = false; $("rpPlay").textContent = "▶";
+    $("replaybar").hidden = false; $("rpPlay").innerHTML = uiIcon("play"); $("rpPlay").setAttribute("aria-label", "Play replay");
     $("rpInfo").textContent = `${j.frames.length} frames loaded.`;
     $("btnReplay").classList.add("on");
     $("replayControls").hidden = true; $("btnReplay").setAttribute("aria-expanded", "false");
@@ -1302,9 +1391,13 @@ function drawFrame() {
 }
 function toggleReplayPlay() {
   if (!replay) return;
-  if (replay.timer) { clearInterval(replay.timer); replay.timer = null; $("rpPlay").textContent = "▶"; return; }
+  if (replay.timer) {
+    clearInterval(replay.timer); replay.timer = null;
+    $("rpPlay").innerHTML = uiIcon("play"); $("rpPlay").setAttribute("aria-label", "Play replay");
+    return;
+  }
   if (replay.i >= replay.frames.length - 1) replay.i = 0;
-  $("rpPlay").textContent = "⏸";
+  $("rpPlay").innerHTML = uiIcon("pause"); $("rpPlay").setAttribute("aria-label", "Pause replay");
   replay.timer = setInterval(() => {
     if (replay.i >= replay.frames.length - 1) { toggleReplayPlay(); return; }
     replay.i++; drawFrame();

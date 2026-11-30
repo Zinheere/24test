@@ -29,7 +29,8 @@
 .swatches button.sw { width:30px; height:30px; min-height:30px; padding:0; border-radius:50%; background:var(--sw); border:2px solid transparent; box-shadow:inset 0 0 0 2px var(--panel2); position:relative; }
 .swatches button.sw:hover { border-color:var(--line2); background:var(--sw); transform:scale(1.08); }
 .swatches button.sw[aria-checked="true"] { border-color:var(--fg); }
-.swatches button.sw[aria-checked="true"]::after { content:"✓"; position:absolute; inset:0; display:grid; place-items:center; font-size:14px; font-weight:700; color:var(--sw-ink); }
+.swatches button.sw .icon { display:none; width:14px; height:14px; stroke:var(--sw-ink); stroke-width:2.5; }
+.swatches button.sw[aria-checked="true"] .icon { display:block; }
 .sw[data-a="blue"]   { --sw:#4cc2ff; --sw-ink:#04121c; } [data-theme="light"] .sw[data-a="blue"]   { --sw:#0a7bc4; --sw-ink:#fff; }
 .sw[data-a="green"]  { --sw:#4ade80; --sw-ink:#04200f; } [data-theme="light"] .sw[data-a="green"]  { --sw:#15803d; --sw-ink:#fff; }
 .sw[data-a="amber"]  { --sw:#fbbf24; --sw-ink:#241800; } [data-theme="light"] .sw[data-a="amber"]  { --sw:#b45309; --sw-ink:#fff; }
@@ -43,7 +44,10 @@
 .custom-swatch:hover { border-color:var(--line2); transform:scale(1.08); }
 .custom-swatch.active { border-color:var(--fg); }
 .custom-swatch:focus-within { outline:2px solid var(--acc); outline-offset:2px; }
-.custom-swatch span { font-size:16px; line-height:1; pointer-events:none; }
+.custom-swatch .icon { width:16px; height:16px; pointer-events:none; }
+.icon-sprite { position:absolute; width:0; height:0; overflow:hidden; }
+.icon { display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.icon-button { display:grid; place-items:center; }
 .custom-swatch input[type=color] { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
 * { box-sizing:border-box; }
 html,body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
@@ -68,7 +72,7 @@ aside::-webkit-scrollbar { width:10px; } aside::-webkit-scrollbar-thumb { backgr
 .leaflet-image-layer { image-rendering:auto; }
 #map .leaflet-zoom-animated { transition:none !important; }
 #map .leaflet-tile { transition:none !important; }
-/* Keep the airspace SVG at its natural aspect ratio; Leaflet scales all of its contents with the map. */
+/* airspace overlay (assets/airspace.svg, drawn inline): the names and frequencies shrink as you zoom in. --ts is set on #map by app.js (airTextScale). */
 .leaflet-airspace-pane img { max-width:none !important; max-height:none !important; }
 aside { background:var(--panel); border-left:1px solid var(--line); overflow-y:auto; padding:0 14px 14px; padding-bottom:max(14px, env(safe-area-inset-bottom)); }
 .aside-head { position:sticky; top:0; z-index:6; background:var(--panel); margin:0 -14px 6px; padding:12px 14px 0; border-bottom:1px solid var(--line); transition:box-shadow .15s; }
@@ -217,7 +221,7 @@ section[data-pane] { animation:fade .16s ease-out; }
 .toast.leaving { animation:none; opacity:0; transform:translateX(-12px); transition:opacity .18s ease-out, transform .18s ease-out; }
 .toast.warn { border-left-color:var(--warn); } .toast.bad { border-left-color:var(--bad); }
 #mapbtns { position:absolute; z-index:1000; top:12px; right:12px; display:flex; flex-direction:column; gap:8px; }
-#mapbtns button { width:40px; height:40px; font-size:18px; padding:0; background:var(--glass); backdrop-filter:blur(8px); border-radius:10px; box-shadow:var(--shadow); }
+#mapbtns button { width:40px; height:40px; padding:0; background:var(--glass); backdrop-filter:blur(8px); border-radius:10px; box-shadow:var(--shadow); }
 #mapbtns button.on { background:var(--acc); }
 #replayControls { position:absolute; z-index:1000; top:12px; right:60px; width:min(340px,calc(100% - 82px)); padding:12px; border:1px solid var(--line); border-radius:var(--r); background:var(--glass); backdrop-filter:blur(8px); box-shadow:var(--shadow); }
 #replayControls[hidden] { display:none; }
