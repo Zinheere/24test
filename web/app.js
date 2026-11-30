@@ -311,6 +311,7 @@ function buildMap() {
   vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup();
 
   [wpLayer, apLayer, trailLayer, landingLayer, routeLayer, vecLayer, liveLayer].forEach((g) => g.addTo(map));
+  map.on("click", () => { if (!mode && selected) deselect(); });
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
   const zoomVar = (z) => {
