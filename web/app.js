@@ -329,7 +329,7 @@ const SPOKEN_CALLSIGNS = {
   HAL: "Hawaiian", JBU: "JetBlue", NKS: "Spirit Wings", SWA: "Southwest", UAL: "United",
   AAY: "Allegiant", SCX: "Sun Country", VXP: "Avelo", WJA: "WestJet", POE: "Porter",
   JZA: "Jazz", SKW: "Skywest", ENY: "Envoy", RPA: "Brickyard", JIA: "Blue Streak",
-  EDV: "Endeavor", ASH: "Air Shuttle", GJS: "Lindbergh",
+  EDV: "Endeavor", ASH: "Air Shuttle", GJS: "Lindbergh", SJX: "Starwalker",
 
   // Cargo
   FDX: "FedEx", UPS: "UPS", GTI: "Giant", ABX: "ABEX", CKS: "Connie", PAC: "Polar",
