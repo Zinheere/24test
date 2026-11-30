@@ -179,7 +179,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
         <label class="switch"><span class="sw-text"><b>Remember moved labels</b><small>Drag a callsign tag to move it: a line joins it to its plane and it keeps that offset as the plane moves. Right-click a tag to put it back.</small></span><input type="checkbox" id="setTagKeep"></label>
         <button id="btnResetTags" type="button" style="margin-bottom:12px">Reset all label positions</button>
         <div class="field"><label for="setVec">Speed vectors</label><select id="setVec" data-seg><option value="sel">Mine + selected</option><option value="all">All airborne</option><option value="off">Off</option></select></div>
-        <label class="switch"><span class="sw-text"><b>Curve vectors in turns</b><small>Bend each 1 minute vector along the aircraft's current turn instead of drawing it straight.</small></span><input type="checkbox" id="setTurn"></label>
+        <label class="switch"><span class="sw-text"><b>Curve vectors in turns</b><small>Bend each 1 minute vector through the current turn, then straighten the rest of the projection.</small></span><input type="checkbox" id="setTurn"></label>
         <label class="field suf-wrap">Airport radius<span class="suf"><input type="number" id="setRadius" min="1" max="30"><i>NM</i></span><small class="fh">How far from an airport an aircraft counts as being at it.</small></label>
       </div>
 

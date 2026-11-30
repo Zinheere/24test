@@ -863,7 +863,7 @@ function noteTurn(a) {
   p.h = h; p.t = now;
 }
 // Speed vectors project the aircraft's current ground speed and heading for one minute.
-const VECTOR_SECONDS = 60, TURN_STEP_RAD = 4 * Math.PI / 180;
+const VECTOR_SECONDS = 60, TURN_PROJECTION_SECONDS = 20, TURN_STEP_RAD = 4 * Math.PI / 180;
 
 function drawVectors() {
   vecLayer.clearLayers();
@@ -879,9 +879,11 @@ function drawVectors() {
     const markerPos = markers.get(a.callsign)?.getLatLng();
     let h = (Number(a.heading) || 0) * Math.PI / 180, x = markerPos?.lng ?? a.position.x, y = markerPos ? -markerPos.lat : a.position.y;
     const line = [ll({ x, y })];
-    for (let i = 0; i < n; i++) { // follow the turn: each step flies at the heading half-way through the step, so the length matches the straight vector
-      const hm = h + w * dt / 2;
-      x += Math.sin(hm) * v * dt; y -= Math.cos(hm) * v * dt; h += w * dt;
+    for (let i = 0; i < n; i++) { // smoothly roll out of the observed turn instead of holding the rate for the full minute
+      const u = Math.min(((i + 0.5) * dt) / TURN_PROJECTION_SECONDS, 1);
+      const stepW = w * (1 - u * u * (3 - 2 * u));
+      const hm = h + stepW * dt / 2;
+      x += Math.sin(hm) * v * dt; y -= Math.cos(hm) * v * dt; h += stepW * dt;
       line.push(ll({ x, y }));
     }
     L.polyline(line, { weight: 2, color: "#fff", opacity: 0.45, interactive: false, lineCap: "round" }).addTo(vecLayer); // solid white, see-through
