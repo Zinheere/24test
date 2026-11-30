@@ -853,9 +853,11 @@ function drawVectors() {
 function staffState(icao) {
   const active = atcData.filter((p) => p.holder);
   if (active.some((p) => up(p.airport) === icao)) return "controlled";
-  const ctrs = active.filter((p) => p.position === "CTR").map((p) => up(p.airport));
-  if ((APINFO[icao]?.ctrControllers || []).some((code) => ctrs.includes(up(code)))) return "controlled";
-  if (ctrs.some((code) => (APINFO[code]?.topDowns || []).some((ap) => up(ap) === icao))) return "topdown";
+  const ctrs = new Set(active.filter((p) => p.position === "CTR").map((p) => up(p.airport)));
+  if ((APINFO[icao]?.ctrControllers || []).some((code) => ctrs.has(up(code)))) return "controlled";
+  const ctrControls = (airport) => ctrs.has(airport) || (APINFO[airport]?.ctrControllers || []).some((code) => ctrs.has(up(code)));
+  if (Object.entries(APINFO).some(([airport, info]) =>
+    ctrControls(airport) && (info.topDowns || []).some((child) => up(child) === icao))) return "topdown";
   return "off";
 }
 function drawAirports() {
