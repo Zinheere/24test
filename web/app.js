@@ -811,9 +811,9 @@ function applyTrails() {
 function dropTrail(cs) { const t = trails.get(cs); if (t?.line) trailLayer.removeLayer(t.line); trails.delete(cs); }
 
 function syncLandingTags() {
-  const relevant = new Set([selected, ME?.callsign].filter(Boolean));
+  const relevant = new Set([selected].filter(Boolean));
   for (const [cs, tags] of landingTags) {
-    const aircraft = cs === selected ? A.get(cs) : cs === ME?.callsign ? ME : null;
+    const aircraft = cs === selected ? A.get(cs) : null;
     for (const { marker, player } of tags) {
       const show = relevant.has(cs) && (!aircraft || player === (aircraft.playerName || ""));
       if (show && !landingLayer.hasLayer(marker)) marker.addTo(landingLayer);
