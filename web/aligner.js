@@ -169,7 +169,6 @@
     if (AL.on) return;
     if (!AL.img || !IMG.w) { toast("Map image not found at assets/map.png, so there is nothing to align.", "warn"); return; }
     if (replay) exitReplay(false);
-    if (mode) setMode(mode); // stop the active map tool first
     AL.on = true; mode = "align"; // any non-null mode makes the app's own map clicks do nothing
     AL.followWas = st.follow; st.follow = false; syncFollowUI(); // camera must not move while the image is being dragged
     AL.start = fromB(getBounds()); AL.cur = { ...AL.start }; AL.undo = [];

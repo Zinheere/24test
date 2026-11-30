@@ -157,9 +157,7 @@ try { var t = JSON.parse(localStorage.getItem("map24.theme")); if (t === "system
         <div class="field"><label id="lblAccent">Accent colour</label><div id="accentRow" class="swatches" role="radiogroup" aria-labelledby="lblAccent"></div></div>
         <div class="field"><label for="setUnits">Units</label><select id="setUnits" data-seg><option value="av">ft · kt · NM</option><option value="met">m · km/h · km</option></select></div>
         <div class="field"><label for="setCallsign">Callsign format</label><select id="setCallsign" data-seg><option value="short">Shortened</option><option value="full">Full (spoken)</option></select><small class="fh">Expands recognized airline codes; unknown codes keep the flight-plan callsign. Without a flight plan, shows the in-game callsign.</small></div>
-        <label class="switch"><span class="sw-text"><b>Airspace overlay</b><small>Draws the airspace picture over the map, as tall as the map and centred, keeping its own proportions.</small></span><input type="checkbox" id="setAirspace"></label>
         <label class="field suf-wrap">Airspace opacity<span class="suf"><input type="range" id="setAirspaceOp" min="5" max="100" step="5" style="width:100%;margin:0"><i></i></span></label>
-        <label class="switch"><span class="sw-text"><b>Show fixes</b><small>Show or hide navigation fixes and their map labels.</small></span><input type="checkbox" id="setFixes"></label>
         <label class="field suf-wrap">Fix text size<span class="suf"><input type="range" id="setFixTextSize" min="8" max="10" step="1"><i id="fixTextSizeValue">10 px</i></span><small class="fh">Labels grow gradually with zoom and stop at a comfortable maximum size.</small></label>
 
         <div class="field"><label for="setLabels">Aircraft labels</label><select id="setLabels" data-seg><option value="full">Callsign + data</option><option value="call">Callsign</option><option value="off">None</option></select></div>

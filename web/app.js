@@ -249,12 +249,12 @@ async function loadTileMeta() {
 const rwHeading = (id) => { const n = parseInt(id, 10); return isNaN(n) ? 0 : ((n * 10 - 1 + 360) % 360) + 1; };
 const normRw = (r) => (typeof r === "string" ? { id: r.toUpperCase(), heading: rwHeading(r) } : { id: String(r.id).toUpperCase(), heading: isNum(+r.heading) && r.heading !== "" ? +r.heading : rwHeading(r.id) });
 // ---------- state ----------
-let map, server = "main", es = null, mode = null, mpts = [], pending = null, focus = null, replay = null;
+let map, server = "main", es = null, mode = null, pending = null, focus = null, replay = null; // mode: non-null while a map tool (the image aligner) is active, so map clicks do nothing
 let mapImage = null, TILES = null; // mapImage: { overlay, tiles }; TILES: tiles/meta.json when the map has been tiled
 let selected = null, selectedAp = null, ME = null, atcData = [], atisData = [], atclog = [];
 const A = new Map(), markers = new Map(), trails = new Map();
 const landingTags = new Map(), landingTagIds = new Set();
-let liveLayer, trailLayer, landingLayer, vecLayer, routeLayer, apLayer, wpLayer, measureLayer, replayLayer, landingServer = null;
+let liveLayer, trailLayer, landingLayer, vecLayer, routeLayer, apLayer, wpLayer, replayLayer, landingServer = null;
 let lastHeavy = 0, meSeen = false;
 
 // ---------- map ----------
@@ -293,10 +293,9 @@ function buildMap() {
   map.setMaxBounds(L.latLngBounds(bounds).pad(MAX_PAD)); // stop the view drifting miles off the map
   map.options.maxBoundsViscosity = 0.7;
   wpLayer = L.layerGroup(); apLayer = L.layerGroup(); trailLayer = L.layerGroup(); landingLayer = L.layerGroup(); routeLayer = L.layerGroup();
-  vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup(); measureLayer = L.layerGroup();
+  vecLayer = L.layerGroup(); liveLayer = L.layerGroup(); replayLayer = L.layerGroup();
 
-  [wpLayer, apLayer, trailLayer, landingLayer, routeLayer, vecLayer, liveLayer, measureLayer].forEach((g) => g.addTo(map));
-  map.on("click", (e) => mapClick(e.latlng));
+  [wpLayer, apLayer, trailLayer, landingLayer, routeLayer, vecLayer, liveLayer].forEach((g) => g.addTo(map));
   map.on("dragstart", () => { if (st.follow) { save("follow", false); syncFollowUI(); } });
   // --zs = screen pixels per stud at the current zoom (CRS.Simple: 1 px per stud at zoom 0). style.css uses it to size planes to their real size.
   const zoomVar = (z) => {
@@ -468,7 +467,7 @@ function drawOne(a) {
   let m = markers.get(cs);
   if (!m) {
     m = L.marker(ll(a.position), { icon: acIcon(a), zIndexOffset: ME && cs === ME.callsign ? 1000 : 0 }).addTo(liveLayer);
-    m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAircraft(cs); });
+    m.on("click", () => { if (!mode) selectAircraft(cs); });
     markers.set(cs, m);
     setBase(m, a);
     layoutTagLine(cs);
@@ -845,7 +844,7 @@ function drawVectors() {
 // ---------- right-click lines ----------
 // Press the right mouse button on the map, drag, and let go: a line stays with the heading at each end (outbound at the start,
 // the reciprocal at the finish) and the distance in the middle. Right-click on a line, without dragging, to remove it.
-// These lines are separate from the Measure tool, which still works with left clicks.
+// Right-drag on the map draws a quick line that goes away when the button is released.
 const rcLines = []; // { a, b, g }: stud points and the layer group drawn for them
 let rcLayer = null;
 const hdgSide = (h) => (h >= 45 && h < 135 ? "left" : h >= 135 && h < 225 ? "top" : h >= 225 && h < 315 ? "right" : "bottom"); // label sits on the side away from the line
@@ -867,7 +866,7 @@ function bindRightLines() {
   c.addEventListener("contextmenu", (e) => e.preventDefault());
   const pt = (e) => { const p = map.mouseEventToLatLng(e); return { x: p.lng, y: -p.lat }; };
   c.addEventListener("pointerdown", (e) => {
-    if (e.button !== 2 || mode || d || e.target.closest(".leaflet-control, #mapbtns, #replaybar, #alignpanel")) return;
+    if (e.button !== 2 || mode || d || e.target.closest(".leaflet-control, #mapbtns, .mpop, #replaybar, #alignpanel")) return;
     d = { id: e.pointerId, a: pt(e), b: null, g: L.layerGroup().addTo(rcLayer), x: e.clientX, y: e.clientY, moved: false };
     try { c.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
   });
@@ -906,7 +905,7 @@ function drawAirports() {
     const s = staffState(icao);
     if (apFilter === "atc" && s === "off" && icao !== selectedAp) continue; // the "ATC online" filter also hides unstaffed airports on the map
     const m = L.marker(ll(v), { zIndexOffset: -500, icon: L.divIcon({ className: "", iconSize: [14, 14], iconAnchor: [7, 7], html: `<div class="apm ${s}"><i></i><span>${esc(icao)}</span></div>` }) }).addTo(apLayer);
-    m.on("click", () => { if (mode) mapClick(m.getLatLng()); else selectAirport(icao, false); });
+    m.on("click", () => { if (!mode) selectAirport(icao, false); });
   }
 }
 function drawWaypoints() {
@@ -1335,28 +1334,23 @@ function connect() {
   es.onerror = () => { $("badge").textContent = "reconnecting"; $("badge").className = "badge off"; if (!BOOT.done) { bootStage("Live feed unavailable, opening the map", 95); setTimeout(bootDone, 1500); } };
 }
 
-// ---------- map mode: measure ----------
-function setMode(m) {
-  mode = mode === m ? null : m;
-  $("btnMeasure").classList.toggle("on", mode === "measure");
-  $("map").classList.toggle("measuring", mode === "measure");
-  if (mode !== "measure") { mpts = []; measureLayer.clearLayers(); $("measureOut").textContent = ""; }
+// ---------- map palette popovers (replay, accent colour) ----------
+// A palette button opens a small panel beside it. Only one is open at a time; a click elsewhere or Esc closes it.
+const POPS = [["replayPop", "btnReplay"], ["accentPop", "btnAccent"]];
+function popOpen() { return POPS.some(([p]) => $(p) && !$(p).hidden); }
+function closePops() {
+  POPS.forEach(([p, b]) => { if ($(p)) $(p).hidden = true; if ($(b)) $(b).setAttribute("aria-expanded", "false"); });
 }
-function mapClick(latlng) {
-  const p = { x: latlng.lng, y: -latlng.lat };
-  if (mode === "measure") {
-    if (mpts.length >= 2) mpts = [];
-    mpts.push(p); measureLayer.clearLayers();
-    mpts.forEach((q) => L.circleMarker(ll(q), { radius: 4, color: "#ffb020", fillOpacity: 1, interactive: false }).addTo(measureLayer));
-    if (mpts.length === 2) {
-      const [a, b] = mpts, d = dNM(a, b), br = brg(a, b);
-      L.polyline([ll(a), ll(b)], { color: "#ffb020", weight: 2, interactive: false }).addTo(measureLayer)
-        .bindTooltip(`${U.dist(d)} · ${pad3(br)}°`, { permanent: true, className: "mtip" });
-      const gs = ME ? realKt(gsOf(ME)) : 0;
-      $("measureOut").textContent = `${U.dist(d)} · ${pad3(br)}° (back ${pad3(br + 180)}°)` + (gs >= 15 ? ` · ${fmtDur((d / gs) * 3600)} at current GS` : "");
-    } else $("measureOut").textContent = "Click a second point";
-  }
+function togglePop(popId, btnId) {
+  const pop = $(popId), btn = $(btnId), open = pop.hidden;
+  closePops();
+  if (!open) return;
+  const w = $("mapwrap").getBoundingClientRect(), r = btn.getBoundingClientRect();
+  pop.style.top = Math.max(8, r.top - w.top) + "px";
+  pop.style.right = Math.round(w.right - r.left + 8) + "px";
+  pop.hidden = false; btn.setAttribute("aria-expanded", "true");
 }
+document.addEventListener("pointerdown", (e) => { if (popOpen() && !e.target.closest(".mpop, #mapbtns button")) closePops(); });
 
 // ---------- replay ----------
 async function loadReplay() {
@@ -1369,7 +1363,7 @@ async function loadReplay() {
     [liveLayer, trailLayer, vecLayer].forEach((g) => map.removeLayer(g)); replayLayer.addTo(map);
     $("rpSlider").max = j.frames.length - 1; $("rpSlider").value = replay.i;
     $("replaybar").hidden = false; $("rpPlay").textContent = "▶";
-    $("rpInfo").textContent = `${j.frames.length} frames loaded.`;
+    $("rpInfo").textContent = `${j.frames.length} frames loaded.`; $("btnReplay").classList.add("on");
     drawFrame();
   } catch (e) { $("rpInfo").textContent = "Could not load history."; }
 }
@@ -1400,7 +1394,7 @@ function exitReplay(silent) {
   clearInterval(replay.timer); replay = null;
   map.removeLayer(replayLayer); replayLayer.clearLayers();
   [trailLayer, vecLayer, liveLayer].forEach((g) => g.addTo(map));
-  $("replaybar").hidden = true;
+  $("replaybar").hidden = true; $("btnReplay").classList.remove("on");
   if (!silent) { drawAll(); $("rpInfo").textContent = ""; }
 }
 
@@ -1436,19 +1430,18 @@ function showTab(name) { if (name === "tools") name = "settings"; // the Tools t
   document.querySelectorAll("section[data-pane]").forEach((s) => { s.hidden = s.dataset.pane !== name; });
 }
 function syncFollowUI() { $("followChk").checked = st.follow; $("btnFollow").classList.toggle("on", st.follow); $("btnFollow").setAttribute("aria-pressed", String(!!st.follow)); }
-// keyboard shortcuts: / search, F follow, M measure, 0 fit map, Esc clear selection or stop a tool
+// keyboard shortcuts: / search, F follow, 0 fit map, Esc close a panel or clear selection
 function bindKeys() {
   document.addEventListener("keydown", (e) => {
     const tag = (e.target.tagName || "").toLowerCase(), typing = tag === "input" || tag === "textarea" || tag === "select";
     if (e.key === "Escape") {
       if (typing) { e.target.blur(); return; }
-      if (mode) setMode(mode); else if (selected) deselect(); else if (selectedAp) closeAirport();
+      if (popOpen()) closePops(); else if (selected) deselect(); else if (selectedAp) closeAirport();
       return;
     }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "/") { e.preventDefault(); showTab("traffic"); $("q").focus(); $("q").select(); }
     else if (e.key === "f" || e.key === "F") $("btnFollow").click();
-    else if (e.key === "m" || e.key === "M") { showTab("settings"); $("btnMeasure").click(); }
     else if (e.key === "0") $("btnFit").click();
   });
 }
@@ -1502,15 +1495,14 @@ function bindUI() {
   bind("setTheme", "theme", "sel", () => { document.documentElement.dataset.theme = st.theme; });
   bind("setUnits", "units", "sel", () => { drawAll(); afterUpdate(true); redrawRcLines(); });
   bind("setCallsign", "callsign", "sel", () => { drawAll(); if (replay) drawFrame(); afterUpdate(true); });
-  // airspace overlay: a switch, an opacity slider (moves live while dragging) and a quick button on the map
+  // airspace overlay: a quick button on the map toggles it; the settings panel only has the opacity slider (moves live while dragging)
   const syncAirspace = () => {
     const o = mapImage?.airspace; if (!o) return;
     o.setOpacity((+st.airspaceOpacity || 0) / 100);
     if (st.airspace) o.addTo(map); else map.removeLayer(o);
-    $("setAirspace").checked = !!st.airspace; $("btnAirspace").classList.toggle("on", !!st.airspace); $("btnAirspace").setAttribute("aria-pressed", String(!!st.airspace));
+    $("btnAirspace").classList.toggle("on", !!st.airspace); $("btnAirspace").setAttribute("aria-pressed", String(!!st.airspace));
     $("setAirspaceOp").disabled = !st.airspace;
   };
-  bind("setAirspace", "airspace", "chk", syncAirspace);
   bind("setAirspaceOp", "airspaceOpacity", "num", syncAirspace);
   $("setAirspaceOp").addEventListener("input", (e) => mapImage?.airspace?.setOpacity((+e.target.value || 0) / 100));
   $("btnAirspace").onclick = () => { save("airspace", !st.airspace); syncAirspace(); };
@@ -1521,12 +1513,10 @@ function bindUI() {
   bind("setIconSize", "iconSize", "sel", applyScales);
   applyScales();
   const syncFixes = () => {
-    $("setFixes").checked = !!st.fixes;
     $("btnFixes").classList.toggle("on", !!st.fixes);
     $("btnFixes").setAttribute("aria-pressed", String(!!st.fixes));
     drawWaypoints();
   };
-  bind("setFixes", "fixes", "chk", syncFixes);
   $("btnFixes").onclick = () => { save("fixes", !st.fixes); syncFixes(); };
   syncFixes();
   bind("setFixTextSize", "fixTextSize", "num", applyFixTextSize);
@@ -1552,9 +1542,9 @@ function bindUI() {
     toast(r === "granted" ? "Notifications enabled (shown when this tab is in the background)." : "Notifications were not allowed.");
   };
 
-  // measure / replay / share
-  $("btnMeasure").onclick = () => setMode("measure");
-  $("rpLoad").onclick = loadReplay;
+  // replay (button in the map palette opens a small panel) / share
+  $("btnReplay").onclick = () => togglePop("replayPop", "btnReplay");
+  $("rpLoad").onclick = async () => { await loadReplay(); if (replay) closePops(); };
   $("rpPlay").onclick = toggleReplayPlay;
   $("rpLive").onclick = () => exitReplay(false);
   $("rpSlider").addEventListener("input", (e) => { if (replay) { replay.i = +e.target.value; drawFrame(); } });
